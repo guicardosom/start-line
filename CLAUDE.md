@@ -67,3 +67,4 @@ PHP, Composer and k6 run in containers. Don't install them on my machine.
   record it there.
 - Prefer the simplest thing that meets the requirement. Don't add caching,
   queues or new services without a measurement that justifies it.
+- I work inside WSL (Ubuntu), with the project under ~/.
