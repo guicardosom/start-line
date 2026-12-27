@@ -1,0 +1,226 @@
+# Race registration platform: decision log
+
+Dec 27, 2026 · @Gui
+
+## Summary
+
+Thirteen decisions shape version 1, and all of them are accepted. The [requirements](https://claude.ai/artifact/3sGQsMUeRL7cHSkNRWX6Wn) say what the system must do, and the [design document](https://claude.ai/artifact/HUhXGSVrKe728Q8JJh1sqL) shows how these decisions fit together.
+
+| ID | Decision | Status | Date |
+| --- | --- | --- | --- |
+| D-1 | Build a modular monolith | Accepted | Dec 27, 2026 |
+| D-2 | Use PHP with Symfony, React with TypeScript, and PostgreSQL | Accepted | Dec 27, 2026 |
+| D-3 | Build and load test on a local computer | Accepted | Dec 27, 2026 |
+| D-4 | Keep sign-in sessions in PostgreSQL | Accepted | Dec 27, 2026 |
+| D-5 | Hold a spot for 10 minutes, then take payment | Accepted | Dec 27, 2026 |
+| D-6 | Count spots with one counter per distance | Accepted | Dec 27, 2026 |
+| D-7 | Save a pending payment before calling the provider | Accepted | Dec 27, 2026 |
+| D-8 | Finish leftover work in a background worker | Accepted | Dec 27, 2026 |
+| D-9 | Require an account, with one active hold at a time | Accepted | Dec 27, 2026 |
+| D-10 | Register one participant per checkout | Accepted | Dec 27, 2026 |
+| D-11 | Always refund cancellations in full | Accepted | Dec 27, 2026 |
+| D-12 | Leave the waiting room for a later version | Accepted | Dec 27, 2026 |
+| D-13 | Start without a cache | Accepted | Dec 27, 2026 |
+
+## Architecture and stack
+
+### D-1: Build a modular monolith
+
+**Decision:** one application with separate modules, one database, and clear boundaries between modules.
+
+**Alternatives:** microservices from the start, or serverless functions on AWS.
+
+**Why:** holding a spot, confirming a registration and queuing its email can share one database transaction. Several copies of the app can still run behind a load balancer. One developer gains little from services that deploy separately.
+
+**Cost:** less practice with communication between services, and a fault in one module can affect the whole app.
+
+**Revisit when:** load tests show one part slowing another even after adding copies and caching, or practising distributed systems becomes the main goal. Notifications would be the first module to extract, then payments.
+
+The factors that would tip the choice:
+
+| Factor | Favours a monolith | Favours microservices |
+| --- | --- | --- |
+| Who works on it | One person or a small team | Several teams that block each other’s releases |
+| Scaling | Copies of the whole app are enough | One part needs far more, or different, resources |
+| Failure | A shared outage is acceptable | One part must keep running when another fails |
+| Data | Related data changes together | Parts can safely lag behind each other |
+| Boundaries | Still being discovered | Clear and stable |
+
+Building the same features as Go microservices was estimated at 1.5 to 2.5 times the work of a Go monolith. That is a rough judgement, not a measurement.
+
+**Checklist for revisiting this decision.** Each yes needs a specific example; “it might need to scale someday” doesn’t count. If only one part has a real need, extract only that part.
+
+- Will several teams need to release their parts independently?
+- Does one part need to scale very differently, making copies of the whole app too wasteful?
+- Must a crash or overload in one part never affect the others?
+- Does a part need a different language or database, for a concrete reason?
+- Are the boundaries between parts clear and unlikely to change?
+- Is practising distributed systems the main goal?
+
+### D-2: Use PHP with Symfony, React with TypeScript, and PostgreSQL
+
+**Decision:** Symfony for the backend and worker, React with TypeScript for the frontend, PostgreSQL for all data.
+
+**Alternatives:** Go, which handles many connections cheaply but leaves more to build by hand; or C# with .NET, which is already familiar.
+
+**Why:** a Race Roster job posting for a related role mentions PHP with Symfony, React and TypeScript. The language has little effect on overselling or double charging, which the database prevents.
+
+**Cost:** PHP is new to the developer, and a standard PHP setup ties up one worker process per request.
+
+**Revisit when:** learning the language takes time away from the design work.
+
+### D-3: Build and load test on a local computer
+
+**Decision:** run everything in Docker, simulate runners with k6, and use local stand-ins for payments and email.
+
+**Alternatives:** free hosting plans, which limit usage and may pause an account that exceeds it.
+
+**Why:** it costs nothing, and every part of the system can be observed.
+
+**Cost:** k6 and the app compete for the same processor, so results only compare one version with another. They don’t show production capacity.
+
+**Revisit when:** a public demo is needed.
+
+### D-4: Keep sign-in sessions in PostgreSQL
+
+**Decision:** use a session cookie, with the session stored in the database.
+
+**Alternatives:** signed tokens that need no storage, or sessions in Redis.
+
+**Why:** sessions are easy to end, work across several copies of the app, and add no new service.
+
+**Cost:** an extra database read on each signed-in request.
+
+**Revisit when:** load tests show session reads taking a meaningful share of database time.
+
+### D-13: Start without a cache
+
+**Decision:** version 1 reads everything from PostgreSQL. The event page is the first thing to cache if load tests show the need, starting with Symfony’s built-in cache.
+
+**Alternatives:** add Redis from the start.
+
+**Why:** the event page is a small, simple query, and measuring first will show how much a cache helps.
+
+**Cost:** every page view reaches the database during a rush.
+
+**Revisit when:** browse requests dominate database time. Whether a spot is available, and the status of payments and orders, must never come from a cache.
+
+## Registration and payment
+
+### D-5: Hold a spot for 10 minutes, then take payment
+
+**Decision:** starting checkout takes a spot for 10 minutes. If payment succeeds after the hold expired, the runner gets a new spot if one is left, and a full refund if not.
+
+The 10 minutes are not extended while a payment is pending. That keeps a stuck payment from blocking a spot, and the late payment rule covers the runner.
+
+**Alternatives:** assign the spot only after payment, which is simpler but charges people for a race that has sold out.
+
+**Why:** a runner who pays in time is sure to get in.
+
+**Cost:** abandoned checkouts block spots for up to 10 minutes, and holds need expiry logic.
+
+**Revisit when:** too many holds are abandoned, or late payments turn out to be common.
+
+### D-6: Count spots with one counter per distance
+
+**Decision:** store `spots_taken` on each distance and raise it with one update that succeeds only below capacity.
+
+| Option | Strength | Weakness |
+| --- | --- | --- |
+| Count holds and registrations | No extra data to keep correct | Two runners can both count 499 and both get in, unless the count is locked |
+| **One counter (chosen)** | Simple, and capacity is one number | Runners take turns on one row, and the count can drift |
+| One row per spot | Many runners can claim at once, using `SKIP LOCKED` | More rows to manage, and it can say “sold out” while the last spots are only locked |
+
+**Why:** race spots are identical, so nobody needs a particular one. With 500 spots only about 500 updates can succeed, and each one is very short.
+
+**Cost:** the counter must change in the same transaction as the hold or registration. A regular check compares it with the real rows.
+
+**Revisit when:** load tests show runners waiting on the counter row. One row per spot will be tested under the same load for comparison.
+
+### D-7: Save a pending payment before calling the provider
+
+**Decision:** record a `pending` payment with a unique request key, call the provider with no transaction open, then record the result.
+
+**Alternatives:** call the provider inside a transaction, which keeps rows locked during a slow call and still can’t undo a charge.
+
+**Why:** a database and an outside provider can’t share a transaction. The saved record lets the system find out what happened after a crash, and the key prevents a second charge.
+
+**Cost:** the runner sometimes sees “We’re confirming your payment” before the final result.
+
+**Revisit when:** slow payment calls use up the PHP workers. The calls could then move to the worker.
+
+### D-8: Finish leftover work in a background worker
+
+**Decision:** a second process runs the same code to expire holds, settle payments, send refunds and send emails. Its work list is the database.
+
+**Alternatives:** do this work during other users’ requests, which adds load at the busiest moment and never happens if nobody visits.
+
+**Why:** no request arrives when a runner closes the tab, or when the app crashes after a charge.
+
+**Cost:** one more process to run and monitor. Every job must be safe to repeat, and an email may occasionally be sent twice.
+
+**Revisit when:** the worker can’t keep up. A second copy or a message queue would come next.
+
+## Scope
+
+### D-9: Require an account, with one active hold at a time
+
+**Decision:** runners sign in before holding a spot, and each account can have one active hold.
+
+**Alternatives:** guest checkout, which is quicker for the runner.
+
+**Why:** it stops one person from holding many spots while others see “sold out”.
+
+**Cost:** an extra step before registering, and someone could still create several accounts.
+
+**Revisit when:** group checkout is added.
+
+### D-10: Register one participant per checkout
+
+**Decision:** each checkout registers one person, who can be the account holder or someone else. A parent checks out once per child. The same participant can’t be registered twice for one distance.
+
+**Alternatives:** group checkout, estimated at 25–40% more work on the registration flow. It needs several holds at once, mixed distances and partial refunds.
+
+**Why:** it covers families with little extra work, and it already separates the account from the participant.
+
+**Cost:** a family pays several times and might not get every spot.
+
+**Revisit when:** version 1 passes its acceptance tests.
+
+### D-11: Always refund cancellations in full
+
+**Decision:** when an organizer cancels a registration, the runner gets all their money back.
+
+**Alternatives:** refund rules set by each organizer, such as 50% in the last month.
+
+**Why:** only organizers can cancel in version 1, so a full refund is a fair default.
+
+**Revisit when:** runners can cancel for themselves.
+
+### D-12: Leave the waiting room for a later version
+
+**Decision:** version 1 has no queue in front of checkout.
+
+**Alternatives:** let runners into checkout in batches, estimated at 30–60% more work on the registration flow.
+
+**Why:** nothing shows yet that it is needed. It would sit in front of the hold, not replace it, so it can be added later.
+
+**Cost:** all the demand reaches the app at once.
+
+**Revisit when:** load tests miss the latency or error target after simpler fixes.
+
+## Adding a decision
+
+Record a decision when changing it later would be expensive, or when someone could reasonably ask “why did you do it that way?” Add a row to the summary, then copy this template:
+
+```
+D-14: The decision, as a short instruction
+
+Decision: what we will do.
+Alternatives: what else we considered.
+Why: the reason, with a test result if there is one.
+Cost: what we give up.
+Revisit when: the evidence that would change our mind.
+```
+
+When a decision changes, keep the old entry, set its status to Superseded and name the decision that replaces it. The history of what changed, and why, is the most useful part to talk about in an interview.

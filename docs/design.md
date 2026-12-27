@@ -1,0 +1,212 @@
+# Race registration platform: software design document
+
+Dec 27, 2026 · @Gui
+
+## Design at a glance
+
+One Symfony application and one PostgreSQL database handle everything, and a background worker finishes what no user is waiting for. Three ideas keep registrations correct during a rush:
+
+1. **A counter guards capacity.** One conditional update takes a spot or reports “sold out”.
+2. **Payment calls happen outside database transactions.** The app records what it is about to do, calls the provider, then records the result.
+3. **Unfinished work lives in the database.** A crash loses nothing, because the worker finds the work again.
+
+IDs such as NFR-1 refer to the [requirements](https://claude.ai/artifact/3sGQsMUeRL7cHSkNRWX6Wn), and IDs such as D-6 to the [decision log](https://claude.ai/artifact/RN5JMuEVESZyZBxknCdysq).
+
+## Architecture
+
+The system is a modular monolith that runs as two processes (D-1, D-8). The web app answers requests, and the worker handles work that has no request behind it.
+
+*Diagram: The web app and the worker share one codebase and one database (architecture · two processes, one database, two stand-ins)*
+
+One Symfony codebase\
+Browser · React and TypeScript\
+Web app · answers runners and organizers · Accounts, Events, Registration, · Payments, Notifications\
+Background worker · expires holds, sends emails, · settles payments and refunds\
+PostgreSQL · all data and to-dos\
+Payment stand-in · can be slow or fail\
+Email catcher · shows emails locally
+
+Everything runs in Docker containers on one computer and starts with one command (NFR-15). Version 1 has no cache or separate message queue; either is added only if a load test shows the need.
+
+## Modules
+
+Each module owns its tables. Other modules call its interface and never query its tables directly (NFR-14).
+
+| Module | Owns | Offers to other modules |
+| --- | --- | --- |
+| Accounts | `account`, sessions | Who is signed in, and their role |
+| Events | `event`, `distance` | Event details; take a spot; release a spot |
+| Registration | `orders`, `hold`, `participant`, `registration` | Start, finish, expire and cancel a registration |
+| Payments | `payment`, `refund` | Charge, check and refund |
+| Notifications | `outbox` | Queue an email |
+
+Registration coordinates the others. Because they share one database, it can finish a payment, confirm a spot and queue an email in a single transaction. Splitting these modules into services would turn that transaction into a multi-step process with undo steps.
+
+## Data model
+
+An order is separate from its hold and its registration, so group checkout can later add several of each to one order.
+
+*Diagram: Every hold and registration draws on one spot count (data model · nine related tables)*
+
+An arrow points from a record to the records that belong to it\
+account · email, password hash, role\
+event · name, date, time zone, · opens, closes, status\
+distance · name, price, · capacity, spots\_taken\
+orders · price at hold, status\
+hold · account, expires at, status\
+payment · amount, request key, status\
+registration · status, waiver accepted at\
+refund · amount, request key, status\
+participant · added by account, name, · birth date, emergency contact
+
+A tenth table, `outbox`, stores emails waiting to be sent: recipient, message, status, attempts and next attempt time. Prices are stored in cents and times in UTC.
+
+### Rules the database enforces
+
+These hold even if the application code has a bug.
+
+| Rule | How | Protects |
+| --- | --- | --- |
+| Spots taken stay between 0 and capacity | Check constraint on `distance` | NFR-1 |
+| One active hold per account | Unique index on `hold`, active rows only | SYS-2 |
+| One confirmed registration per participant per distance | Unique index on distance, normalized name and birth date, confirmed rows only | SYS-2 |
+| A request key is used once | Unique index on `payment` | NFR-2 |
+| One pending or paid payment per order | Unique index on `payment`, those rows only | NFR-2 |
+| One refund per payment | Unique index on `refund` | NFR-3 |
+
+### Statuses
+
+| Record | Statuses |
+| --- | --- |
+| `event` | draft, published |
+| `orders` | open, completed, expired, refunded |
+| `hold` | active, used, expired |
+| `registration` | confirmed, cancelled |
+| `payment` | pending, paid, failed |
+| `refund` | pending, sent |
+
+## Registration flow
+
+A registration takes three short transactions, with the slow payment call between the second and third.
+
+1. **Hold a spot.** Create the order and the hold, then add 1 to `spots_taken`. If the counter doesn’t change, roll back and answer “sold out”.
+2. **Start the payment.** Save the participant and the waiver, check they aren’t already registered for this distance, and save a `pending` payment with its request key.
+3. **Call the provider.** Send the same request key. No transaction is open and no rows are locked.
+4. **Finish.** Mark the payment `paid` and the hold `used`, create the registration, and add the confirmation email to `outbox`.
+
+The counter update that takes a spot:
+
+```sql
+UPDATE distance
+SET spots_taken = spots_taken + 1
+WHERE id = :id AND spots_taken < capacity;
+-- 1 row changed: spot taken. 0 rows: sold out.
+```
+
+It runs last in step 1 because every runner competes for that row, so it should stay locked for as short a time as possible.
+
+**Finishing and expiring can’t both win.** Each updates the hold only where its status is still `active`, so the second one changes nothing. If expiry won, the late payment rule applies: take a new spot if one is left, otherwise refund in full (SYS-4).
+
+**Cancelling** is one transaction: mark the registration `cancelled`, create a `pending` refund, queue the email and subtract 1 from `spots_taken`. The worker then sends the refund.
+
+## Background worker
+
+The worker is the same Symfony code started with a different command, in its own container. It looks for work in the database, so it can stop and restart at any time. The intervals are starting values.
+
+| Job | Runs every | What it does |
+| --- | --- | --- |
+| Expire holds | 10 seconds | Marks overdue holds `expired` and subtracts 1 from `spots_taken` for each |
+| Settle payments | 30 seconds | Asks the provider about payments `pending` for over 30 seconds, then finishes or fails them |
+| Send refunds | 30 seconds | Sends `pending` refunds, each with its own request key |
+| Send emails | 5 seconds | Sends unsent `outbox` rows and retries failures with growing delays |
+| Check the counter | 1 minute | Compares `spots_taken` with active holds plus confirmed registrations, and logs any difference |
+
+Every job is safe to repeat, except that a crash at the wrong moment can send an email twice. That is better than never sending it.
+
+## Failure handling
+
+The hardest failure is a crash after the provider charges the card but before the app records it. The payment is still `pending` in the database, so the worker asks the provider what happened to its request key.
+
+| Provider’s answer | What the system does |
+| --- | --- |
+| Charged, hold still active | Finishes the registration |
+| Charged, hold expired | Takes a new spot if one is left, otherwise refunds in full |
+| Declined | Marks the payment `failed`; the runner can retry while the hold lasts |
+| Unknown request key | Sends the request again with the same key if the hold is active, otherwise marks it `failed` |
+
+Until the answer arrives, the runner sees “We’re confirming your payment”, never “payment failed”. Opening the order page also triggers the check, so they don’t have to wait for the worker.
+
+| Other failure | What the system does |
+| --- | --- |
+| Runner clicks Pay twice | The second request returns the first payment |
+| Runner closes the tab | The hold expires and the spot returns |
+| Email service is down | Emails wait in `outbox`; registrations continue |
+| Worker is down | Registrations continue, but holds, refunds and emails wait until it restarts |
+| Same participant is paid for twice at once from two accounts | One is confirmed and the other is refunded |
+
+## API
+
+The React app talks to a JSON API. Paths are a first draft.
+
+| Endpoint | Who | Purpose |
+| --- | --- | --- |
+| `POST /accounts` | Anyone | Create an account |
+| `POST /sessions`, `DELETE /sessions` | Anyone | Sign in and out |
+| `GET /events`, `GET /events/{id}` | Anyone | Browse events, prices and spots left |
+| `POST /holds` | Runner | Hold a spot in a distance |
+| `GET /orders/{id}` | Runner | See the time left, or the payment and registration status |
+| `POST /orders/{id}/payments` | Runner | Send participant details and pay; needs an `Idempotency-Key` header |
+| `GET /registrations` | Runner | List the registrations they made |
+| `POST /organizer/events`, `PATCH /organizer/events/{id}` | Organizer | Create, edit and publish an event |
+| `POST /organizer/events/{id}/distances`, `PATCH /organizer/distances/{id}` | Organizer | Set prices and capacity |
+| `GET /organizer/events/{id}/participants` | Organizer | Search participants, or export them as CSV |
+| `POST /organizer/registrations/{id}/cancel` | Organizer | Cancel and refund |
+
+Two endpoints need careful answers:
+
+- **`POST /holds`** returns 201 with the new hold, or 409 with a reason: `sold_out`, `registration_closed` or `hold_exists`. Repeating it for the same distance returns the existing hold.
+- **`POST /orders/{id}/payments`** returns 200 when confirmed, 202 while the result is unknown, and 402 when declined.
+
+## Security
+
+- Sign-in uses a session cookie that scripts can’t read, with sessions stored in PostgreSQL so several copies of the app can share them.
+- Every organizer query filters by the signed-in organizer, and every order query by the signed-in runner (NFR-10).
+- The payment stand-in uses made-up test tokens, so no card number ever reaches the app (NFR-11).
+
+## Observability
+
+Each request gets an ID that appears in every log line it causes, including the worker’s. The first metrics to collect are the ones that show where a rush gets stuck:
+
+- Request latency and errors by endpoint
+- Holds taken, expired and refused
+- Payments by result, and the age of the oldest `pending` one
+- Time spent waiting for database locks, and open connections
+- Busy PHP workers, unsent emails and pending refunds
+
+## Load testing
+
+k6 simulates the rush on the same computer: 5,000 signed-in runners compete for 500 spots within 60 seconds. Accounts are signed in beforehand, because hashing thousands of passwords would hide the behaviour being measured.
+
+1. Run the rush against the first version and record latency, errors and lock waits.
+2. Check the counter against the real rows after every run (NFR-1).
+3. Fix the largest bottleneck, one change at a time, and run it again.
+4. Repeat with one row per spot instead of the counter, and compare (D-6).
+5. Record each result in the decision log when it confirms or changes a decision.
+
+## Risks
+
+| Risk | Sign to watch for | Likely response |
+| --- | --- | --- |
+| Runners queue for the counter row | Lock waits grow during the rush | One row per spot, or a waiting room |
+| Slow payments use up all PHP workers | Hold requests slow down while the database is idle | Move payment calls to the worker |
+| Too many database connections | Connection errors | Limit PHP workers or add a connection pooler |
+| The counter drifts from the real rows | The counter check logs a difference | Fix the cause, then correct the counter |
+| The event page is read far more than it changes | Browse requests dominate database time | Cache it for a few seconds; the counter still decides who gets a spot |
+
+## Diagrams in text form
+
+**Processes:** browser -> web app -> PostgreSQL. The worker uses the same codebase and database. Both call the payment stand-in; the worker sends to the email catcher.
+
+**Table relationships (one to many):** account -> event -> distance; account -> orders; orders -> hold, registration, payment; payment -> refund; distance -> hold, registration; participant -> registration.
+
+**Registration states:** held -> confirmed (payment succeeds) -> cancelled (organizer cancels, full refund). Held -> expired (time runs out). A late successful payment is confirmed if a spot is left, otherwise refunded. A failed payment can be retried while the hold lasts.
