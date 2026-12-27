@@ -1,0 +1,69 @@
+# Race registration platform
+
+Registration and event management for races, similar to Race Roster.
+A learning project: the goal is to practise system design for a technical
+interview, so understanding the code matters as much as finishing it.
+
+## Read before changing things
+
+- `docs/requirements.md`: what the system must do, with requirement IDs.
+- `docs/design.md`: architecture, data model and flows.
+- `docs/decisions.md`: decisions and their reasons (D-1, D-2, ...).
+- `docs/superpowers/plans/`: build plans.
+
+## Stack
+
+PHP 8.5, Symfony 7.4 LTS, Doctrine DBAL and Migrations (no ORM),
+PostgreSQL 18, nginx with PHP-FPM, PHPUnit, k6, Docker Compose.
+React with TypeScript comes later.
+
+## Commands
+
+Created by Task 1 of plan 1: `make up`, `make down`, `make test`, `make migrate`.
+The app runs at http://localhost:8080.
+PHP, Composer and k6 run in containers. Don't install them on my machine.
+
+## Layout
+
+- `backend/src/<Module>/` and `backend/tests/<Module>/`: one folder per module.
+- `backend/src/Shared/`: code that belongs to no module.
+- `backend/migrations/`: every schema change is a migration.
+- `docker/` and `loadtest/`: containers and load tests.
+
+## Rules
+
+- Everything runs locally and costs nothing. No paid services.
+- One modular monolith. A module (`App\Accounts`, `App\Events`,
+  `App\Registration`) queries only its own tables and uses other modules
+  through their public classes.
+- `spots_taken` never exceeds `capacity`. Only `SpotCounter` changes it.
+- No external calls inside a database transaction.
+- SQL uses bound parameters only.
+- Never log emails, names or passwords.
+- Database tests commit for real and truncate tables between tests.
+- Prices are integer cents. Times are `timestamptz`, in UTC.
+- Error responses are JSON: `{"error": "<code>"}`.
+- A hold lasts 10 minutes, and an account has at most one active hold.
+- Enforce rules that must never break in the database (constraints, indexes),
+  not only in PHP.
+- Passwords are hashed. No secrets in git.
+
+## Done means
+
+- A test was written first, failed, and now passes.
+- `make test` passes, and you showed me the output.
+- If behaviour or design changed, the matching file in `docs/` is updated.
+
+## Git
+
+- Never commit to `main`. Work on a branch, in small commits.
+- Ask before pushing, merging or rewriting history.
+
+## Working with me
+
+- I come from C#/.NET and I'm newer to PHP and Symfony. Explain PHP or
+  Symfony behaviour that would surprise a .NET developer.
+- Ask before changing a decision in `docs/decisions.md`. Once I agree,
+  record it there.
+- Prefer the simplest thing that meets the requirement. Don't add caching,
+  queues or new services without a measurement that justifies it.
