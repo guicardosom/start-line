@@ -132,7 +132,9 @@ This relates to D-13 only by name. Symfony’s cache interface is used as storag
 
 **Cost:** extra database queries and a short lock on every sign-in. Waiting for the lock has no timeout, and each waiting request holds a PHP worker; all sign-ins from one address queue on that address’s lock, so a flood from one address can tie up workers. The lock (`pg_advisory_lock`) belongs to the database session: behind a transaction-mode pooler such as PgBouncer it can be left held and hang sign-ins. Everyone behind one address shares its limit, so one person’s failures can block the others, and attempts refused by the email limit count too: 5 wrong passwords and 20 retries block the address. An attempt counts until it succeeds, so more than 5 successful sign-ins at once to one account are refused, as are more at once from one address than 25 minus the attempts already counted. In a test with 60 PHP workers and 50 sign-ins at a time, about 70% got 429; with the current 20 workers and no earlier failures none did. The 1-minute windows are fixed, so up to twice a limit can pass around an edge. Old counter rows stay in the table until `cache:pool:prune` is run.
 
-**Revisit when:** before the load test; a connection pooler is added; requests pile up waiting for the lock; the app runs with more than 25 PHP workers in total or behind a proxy that hides the runner’s address; real users share an address and get blocked; or guessing spread across many addresses appears.
+**Kept after the first load test (Dec 28, 2026):** the limits are unchanged. The load test signs its 5,000 runners in beforehand, 20 at a time, so none is refused; the rush itself has no sign-ins, so its 60 PHP workers don’t meet these limits.
+
+**Revisit when:** one address needs more than 25 sign-ins at once, which more than 25 PHP workers make possible; a connection pooler is added; requests pile up waiting for the lock; the app runs behind a proxy that hides the runner’s address; real users share an address and get blocked; or guessing spread across many addresses appears.
 
 ## Registration and payment
 
