@@ -60,7 +60,7 @@ echo "--- Preparing the data"
 console app:loadtest:prepare --runners="$RUNNERS" --spots="$SPOTS" | tee "$OUT/prepare.txt"
 
 echo "--- Checking what is really running"
-workers=$(compose exec -T app sh -c 'for f in /proc/[0-9]*/cmdline; do tr "\0" " " < "$f"; echo; done 2> /dev/null' | grep -c '^php-fpm: pool www')
+workers=$(compose exec -T app sh -c 'for f in /proc/[0-9]*/cmdline; do tr "\0" " " < "$f"; echo; done 2> /dev/null' | grep -c '^php-fpm: pool www' || true)
 max_connections=$(sql 'SHOW max_connections')
 {
   echo "PHP-FPM workers: $workers"
@@ -96,6 +96,8 @@ compose run --rm -e RUNNERS -e SPOTS -e ARRIVAL_SECONDS k6 run --quiet \
 # A sampler that died during the rush would give a peak that is too low.
 sampler_alive=yes
 kill -0 "$sampler" 2> /dev/null || sampler_alive=no
+cpu_sampler_alive=yes
+kill -0 "$cpu_sampler" 2> /dev/null || cpu_sampler_alive=no
 kill "$cpu_sampler" 2> /dev/null || true
 cpu_sampler=''
 bash loadtest/lock-waits.sh stop
@@ -111,7 +113,8 @@ sql "SELECT calls, round(total_exec_time) AS total_ms, round(mean_exec_time::num
      ORDER BY total_exec_time DESC LIMIT 5" | tee "$OUT/top-queries.txt"
 # Status codes nginx sent, and its own complaints (such as PHP-FPM not accepting).
 compose logs --no-log-prefix --since "$started" nginx > "$OUT/nginx.log" 2>&1
-grep -oE '"(GET|POST) /(events|holds)[^"]*" [0-9]{3}' "$OUT/nginx.log" | awk '{print $1, $3}' | sed 's#/[0-9]*"##; s/"//g' | sort | uniq -c | tee "$OUT/status-codes.txt"
+# "|| true": grep fails when nothing matches, which must not end the script here.
+{ grep -oE '"(GET|POST) /(events|holds)[^"]*" [0-9]{3}' "$OUT/nginx.log" || true; } | awk '{print $1, $3}' | sed 's#/[0-9]*"##; s/"//g' | sort | uniq -c | tee "$OUT/status-codes.txt"
 compose logs --no-log-prefix --since "$started" app > "$OUT/app.log" 2>&1
 {
   echo "PHP-FPM workers: $workers"
@@ -119,6 +122,7 @@ compose logs --no-log-prefix --since "$started" app > "$OUT/app.log" 2>&1
   awk -F'|' '$2 ~ /^[0-9]+$/ { n++; if ($2 > locks) locks = $2; if ($3 > conns) conns = $3 }
     END { printf "peak connections: %d\npeak lock waits: %d\nsamples: %d\n", conns, locks, n }' "$OUT/lock-waits.txt"
   echo "sampler running until the end: $sampler_alive"
+  echo "CPU sampler running until the end: $cpu_sampler_alive"
   # Includes the few connections of this script and of the worker.
   echo "database connections opened during the rush: $(($(sql "$sessions_query") - sessions_before))"
   echo "time spent running statements: $(sql "SELECT round(sum(total_exec_time)) FROM pg_stat_statements
@@ -136,4 +140,4 @@ console app:counter:check | tee "$OUT/counter-check.txt" || check_status=$?
 echo "counter check exit code: $check_status, k6 exit code: $k6_status" | tee -a "$OUT/summary.txt"
 echo "Results are in $OUT"
 
-[ "$k6_status" = 0 ] && [ "$check_status" = 0 ] && [ "$sampler_alive" = yes ]
+[ "$k6_status" = 0 ] && [ "$check_status" = 0 ] && [ "$sampler_alive" = yes ] && [ "$cpu_sampler_alive" = yes ]

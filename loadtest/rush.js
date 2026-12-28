@@ -41,6 +41,8 @@ export const options = {
     'http_req_duration{name:hold}': ['p(95)<1000'],
     http_req_failed: ['rate<0.01'],
     holds_created: [`count==${SPOTS}`],
+    // Everyone else must be told "sold out": a 409 for another reason doesn't count.
+    sold_out: [`count>=${RUNNERS - SPOTS}`],
     dropped_iterations: ['count==0'],
   },
 };
