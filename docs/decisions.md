@@ -168,6 +168,8 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 
 **Revisit when:** load tests show runners waiting on the counter row. One row per spot will be tested under the same load for comparison.
 
+**Kept after the first load test** (Dec 28, 2026): lock waits on the counter row were seen in the 5-second rush and cleared after sell-out. We haven't measured how much they add to latency. The comparison with one row per spot is still to be done.
+
 ### D-7: Save a pending payment before calling the provider
 
 **Decision:** record a `pending` payment with a unique request key, call the provider with no transaction open, then record the result.

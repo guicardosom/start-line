@@ -20,7 +20,7 @@ PostgreSQL's limit; the script checks what is really running.
 
 ## Raw output
 
-Each run writes to `loadtest/out/<time>-runners<N>-seconds<S>/`, which git ignores:
+Each run writes to `loadtest/out/<time>-runners<N>-seconds<S>-workers<W>/`, which git ignores:
 
 | File | Contents |
 | --- | --- |

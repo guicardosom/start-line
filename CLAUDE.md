@@ -20,6 +20,7 @@ React with TypeScript comes later.
 ## Commands
 
 Created by Task 1 of plan 1: `make up`, `make down`, `make test`, `make migrate`.
+`make loadtest` runs the load test (see `loadtest/results/README.md`).
 The app runs at http://localhost:8080.
 PHP, Composer and k6 run in containers. Don't install them on my machine.
 
