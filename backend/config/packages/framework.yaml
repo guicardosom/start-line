@@ -11,6 +11,11 @@ framework:
         # Adds "Secure" when the request came over HTTPS; locally it is plain HTTP.
         cookie_secure: auto
 
+    # Only the load test makes HTTP calls so far. The default allows 6 connections
+    # to one host, which would quietly cap its sign-ins at 6 at a time.
+    http_client:
+        max_host_connections: 20
+
     #esi: true
     #fragments: true
 

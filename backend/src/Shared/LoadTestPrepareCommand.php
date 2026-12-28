@@ -1,0 +1,96 @@
+<?php
+
+namespace App\Shared;
+
+use Doctrine\DBAL\Connection;
+use Symfony\Component\Console\Attribute\AsCommand;
+use Symfony\Component\Console\Attribute\Option;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
+
+/**
+ * Empties the load test database, fills it with known data and signs the runners in.
+ */
+#[AsCommand(name: 'app:loadtest:prepare', description: 'Reset the load test database and sign in the runners')]
+final class LoadTestPrepareCommand
+{
+    public function __construct(
+        #[Autowire('%kernel.environment%')]
+        private readonly string $environment,
+        private readonly Connection $db,
+        private readonly LoadTestData $data,
+        private readonly LoadTestSignIn $signIn,
+    ) {
+    }
+
+    public function __invoke(
+        OutputInterface $output,
+        #[Option(description: 'How many runners to create and sign in')]
+        int $runners = 5000,
+        #[Option(description: 'Capacity of the one distance')]
+        int $spots = 500,
+        #[Option(description: 'Where the app listens')]
+        string $baseUrl = 'http://nginx',
+        #[Option(description: 'Where to write the session cookies')]
+        string $sessionsFile = '/loadtest/sessions.json',
+    ): int {
+        // This deletes everything, so both must hold: the environment and the database.
+        if ('loadtest' !== $this->environment) {
+            $output->writeln('Refusing to run: this only works with APP_ENV=loadtest.');
+
+            return Command::FAILURE;
+        }
+        $database = $this->db->fetchOne('SELECT current_database()');
+        if (!str_ends_with($database, '_loadtest')) {
+            $output->writeln(sprintf('Refusing to empty "%s": the database name must end in _loadtest.', $database));
+
+            return Command::FAILURE;
+        }
+        if ($runners < 1 || $spots < 1) {
+            $output->writeln('--runners and --spots must be at least 1.');
+
+            return Command::FAILURE;
+        }
+
+        $this->emptyDatabase();
+        $created = $this->data->create($runners, $spots);
+        $cookies = $this->signIn->signIn($baseUrl, $created['emails'], LoadTestData::PASSWORD);
+        if (\count(array_unique($cookies)) !== $runners) {
+            throw new \RuntimeException('Expected a different session cookie for every runner.');
+        }
+
+        file_put_contents($sessionsFile, json_encode([
+            'eventId' => $created['eventId'],
+            'distanceId' => $created['distanceId'],
+            'cookies' => $cookies,
+        ], \JSON_THROW_ON_ERROR));
+
+        $output->writeln(sprintf('Signed in %d runners. Rows in %s:', \count($cookies), $database));
+        foreach ($this->tables() as $table) {
+            $rows = $this->db->fetchOne('SELECT count(*) FROM '.$this->db->quoteSingleIdentifier($table));
+            $output->writeln(sprintf('  %-28s %d', $table, $rows));
+        }
+
+        return Command::SUCCESS;
+    }
+
+    /**
+     * The one place that touches other modules' tables: emptying a throwaway database.
+     */
+    private function emptyDatabase(): void
+    {
+        $tables = array_diff($this->tables(), ['doctrine_migration_versions']);
+        // Table names can't be bound parameters, so they are quoted instead.
+        $quoted = array_map($this->db->quoteSingleIdentifier(...), $tables);
+        $this->db->executeStatement('TRUNCATE '.implode(', ', $quoted).' RESTART IDENTITY CASCADE');
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function tables(): array
+    {
+        return $this->db->fetchFirstColumn("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename");
+    }
+}

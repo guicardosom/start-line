@@ -1,0 +1,38 @@
+# Added on top of compose.yaml by "make loadtest" (loadtest/run.sh), which puts
+# the normal stack back afterwards. Nothing here applies to "make up".
+
+services:
+  app:
+    environment:
+      # Like production (debug off, compiled cache), with the database app_loadtest.
+      # backend/.env.loadtest has the rest.
+      APP_ENV: loadtest
+    volumes:
+      - ./loadtest:/loadtest
+      - ./docker/php/fpm-loadtest.conf:/usr/local/etc/php-fpm.d/zz-loadtest.conf:ro
+
+  worker:
+    environment:
+      APP_ENV: loadtest
+
+  db:
+    # The same as compose.yaml except max_connections: a command can't be merged,
+    # only replaced. 60 PHP workers can use two connections each.
+    command:
+      - postgres
+      - -c
+      - max_connections=150
+      - -c
+      - log_lock_waits=on
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+
+  k6:
+    image: grafana/k6:2.4.0
+    # Never started by "up", only by "run".
+    profiles: ["k6"]
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      K6_NO_USAGE_REPORT: "true"
+    volumes:
+      - ./loadtest:/loadtest:ro

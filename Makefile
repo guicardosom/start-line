@@ -4,7 +4,7 @@ export HOST_GID := $(shell id -g)
 
 CONSOLE := docker compose exec app php bin/console
 
-.PHONY: up down migrate test
+.PHONY: up down migrate test loadtest
 
 # The last step: PHP-FPM sees code changes on the next request, the worker only after a restart.
 up: backend/.env.local
@@ -34,3 +34,13 @@ test:
 	$(CONSOLE) doctrine:database:create --env=test --if-not-exists
 	$(CONSOLE) doctrine:migrations:migrate --env=test --no-interaction --allow-no-migration
 	docker compose exec app php bin/phpunit
+
+# Needs "make up" first. Empties and uses its own database, app_loadtest, and puts
+# the normal stack back afterwards. Exits with an error if a k6 threshold or the
+# counter check fails.
+RUNNERS ?= 5000
+SPOTS ?= 500
+ARRIVAL_SECONDS ?= 60
+
+loadtest: backend/.env.local
+	RUNNERS=$(RUNNERS) SPOTS=$(SPOTS) ARRIVAL_SECONDS=$(ARRIVAL_SECONDS) bash loadtest/run.sh

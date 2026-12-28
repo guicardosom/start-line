@@ -12,7 +12,7 @@ when@dev: &to_stderr
                 level: info
                 formatter: monolog.formatter.json
                 # These channels can carry query strings, user identifiers or SQL.
-                channels: ["!event", "!request", "!security", "!doctrine", "!console"]
+                channels: ["!event", "!request", "!security", "!doctrine", "!console", "!http_client"]
             framework:
                 type: stream
                 path: php://stderr
@@ -21,6 +21,7 @@ when@dev: &to_stderr
                 channels: ["request", "security", "doctrine", "console"]
 
 when@prod: *to_stderr
+when@loadtest: *to_stderr
 
 when@test:
     monolog:

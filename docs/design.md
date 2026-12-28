@@ -220,7 +220,11 @@ Each request gets an ID that appears in every log line it causes, including the 
 
 ## Load testing
 
-k6 simulates the rush on the same computer: 5,000 signed-in runners compete for 500 spots within 60 seconds. Accounts are signed in beforehand, because hashing thousands of passwords would hide the behaviour being measured. Signing them in must keep at most 25 sign-ins in progress at once from one address, fewer if some have just failed, or the sign-in limit refuses the extra ones (NFR-16). The limit is to be revisited before the load test.
+k6 simulates the rush on the same computer: 5,000 signed-in runners compete for 500 spots within 60 seconds. `make loadtest` runs it, and the results are in `loadtest/results/`.
+
+- It runs in its own environment, `loadtest` (`compose.loadtest.yaml`): like production (debug off, compiled cache), with the database `app_loadtest` and the cheapest password hashing. It uses 60 PHP workers and `max_connections=150`, where the normal stack has 20 and 100, and puts the normal stack back afterwards.
+- `app:loadtest:prepare` empties that database, creates one event and the runners, and signs them in beforehand, because hashing thousands of passwords would hide the behaviour being measured. It refuses to run in any other environment.
+- It signs in 20 at a time. More than 25 in progress from one address, fewer if some have just failed, would be refused (NFR-16); the limits stay at their defaults.
 
 1. Run the rush against the first version and record latency, errors and lock waits.
 2. Check the counter against the real rows after every run (NFR-1).
