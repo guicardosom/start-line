@@ -2,6 +2,7 @@
 
 namespace App\Accounts;
 
+use App\Shared\JsonRequest;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -28,7 +29,7 @@ final class AccountController
     #[Route('/accounts', methods: ['POST'])]
     public function create(Request $request): JsonResponse
     {
-        $this->requireJson($request);
+        JsonRequest::requireJson($request);
 
         // PHP has no request binding here: decode into an array and check each field.
         // Broken JSON gives null.
@@ -67,7 +68,7 @@ final class AccountController
     public function signIn(Request $request): Response
     {
         // json_login ignores other content types and lets them through to here.
-        $this->requireJson($request);
+        JsonRequest::requireJson($request);
 
         return new Response(status: 204);
     }
@@ -87,13 +88,5 @@ final class AccountController
         $tokens->setToken(null);
 
         return new Response(status: 204);
-    }
-
-    private function requireJson(Request $request): void
-    {
-        // The same test json_login uses. It also stops plain HTML forms on other sites.
-        if (!str_contains($request->getContentTypeFormat() ?? '', 'json')) {
-            throw new UnprocessableEntityHttpException();
-        }
     }
 }

@@ -91,7 +91,7 @@ These hold even if the application code has a bug.
 
 A registration takes three short transactions, with the slow payment call between the second and third.
 
-1. **Hold a spot.** Create the order and the hold, then add 1 to `spots_taken`. If the counter doesn’t change, roll back and answer “sold out”.
+1. **Hold a spot.** Create the order and the hold, then add 1 to `spots_taken`. If the counter doesn’t change, roll back and answer “sold out”. Before this, the runner’s own overdue hold is expired in a separate transaction: releasing one distance and taking another in the same transaction would lock two `distance` rows, which can deadlock.
 2. **Start the payment.** Save the participant and the waiver, check they aren’t already registered for this distance, and save a `pending` payment with its request key.
 3. **Call the provider.** Send the same request key. No transaction is open and no rows are locked.
 4. **Finish.** Mark the payment `paid` and the hold `used`, create the registration, and add the confirmation email to `outbox`.
@@ -168,10 +168,23 @@ Errors are JSON, `{"error": "<code>"}`: 401 `not_signed_in`, 403 `forbidden`, 40
 
 `POST /accounts` returns 201, or 409 `email_taken`; emails are compared ignoring case, and passwords need at least 12 characters. `POST /sessions` returns 204, or 401 `invalid_credentials`, which doesn’t say whether the email or the password was wrong, or 429 `too_many_attempts` once a limit in NFR-16 is reached (then even the right password is refused until the minute is over).
 
-Two other endpoints need careful answers:
+Some endpoints need careful answers:
 
-- **`POST /holds`** returns 201 with the new hold, or 409 with a reason: `sold_out`, `registration_closed` or `hold_exists`. Repeating it for the same distance returns the existing hold.
+- **`POST /holds`** takes `{"distanceId": 1}` and returns 201 with the new hold (`orderId`, `distanceId`, `priceCents`, `expiresAt`), 200 with the same body when repeated, or 409 with a reason: `sold_out`, `registration_closed` or `hold_exists`. An unknown or draft distance is 404 `not_found`.
+- **`GET /orders/{id}`** returns `id`, `status`, `priceCents` and `hold` (`distanceId`, `status`, `expiresAt`). Another runner’s order is 404 `not_found`.
 - **`POST /orders/{id}/payments`** returns 200 when confirmed, 202 while the result is unknown, and 402 when declined.
+
+`POST /holds` checks in this order, and the first match answers:
+
+1. The distance doesn’t exist or is a draft: `not_found`.
+2. The account’s overdue hold, if any, is expired now, in its own transaction, without waiting for the worker. An overdue hold is never returned.
+3. The account holds **this** distance: the existing hold (200), **even if registration has closed**. A retry gets the same answer as the request it repeats (SYS-5).
+4. Outside `opens_at <= now < closes_at`: `registration_closed`.
+5. The account holds **another** distance: `hold_exists`. The hold is not moved or changed, and no spot is taken on the other distance.
+6. No spot left: `sold_out`.
+
+So for another distance, `registration_closed` wins over `hold_exists`, and `hold_exists` wins over `sold_out`. If two requests from one account race, the unique index rejects the second one’s hold; it rolls back and answers as in steps 3 to 5. If the hold that blocked it is already gone, it tries once more, and answers `hold_exists` if that happens twice.
+
 
 ## Security
 
