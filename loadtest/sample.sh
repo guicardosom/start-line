@@ -10,6 +10,16 @@ root=/sys/fs/cgroup/docker
 
 declare -A name known
 for pair in "$@"; do name[${pair#*=}]=${pair%%=*}; done
+# Without these directories every figure would silently be zero. They exist only
+# with Docker's cgroupfs driver (the systemd driver lays them out differently).
+missing() {
+  echo "sample.sh: $1 not found. It needs Docker's cgroupfs driver on cgroup v2." >&2
+  exit 1
+}
+[ -d "$root" ] || missing "$root"
+for id in "${!name[@]}"; do
+  [ -f "$root/$id/cpu.stat" ] || missing "the cgroup of ${name[$id]} ($root/$id)"
+done
 for dir in "$root"/*/; do
   id=$(basename "$dir")
   known[$id]=yes

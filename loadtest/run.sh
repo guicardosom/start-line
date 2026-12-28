@@ -141,7 +141,7 @@ compose logs --no-log-prefix --since "$started" app > "$OUT/app.log" 2>&1
 rush_start=$(sed -n 's/.*rush-start \([0-9]*\).*/\1/p' "$OUT/k6.txt" | head -1)
 rush_end=$(sed -n 's/.*rush-end \([0-9]*\).*/\1/p' "$OUT/k6.txt" | head -1)
 {
-  echo "rush: $(((rush_end - rush_start) / 1000)) s"
+  awk -v ms="$((rush_end - rush_start))" 'BEGIN { printf "rush: %.1f s\n", ms / 1000 }'
   awk -v start="${rush_start%???}.${rush_start: -3}" -v end="${rush_end%???}.${rush_end: -3}" \
     -f loadtest/sample-summary.awk "$OUT/resources.txt"
   grep -E '^ +(iterations|dropped_iterations|vus|vus_max|http_reqs)\.' "$OUT/k6.txt"
