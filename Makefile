@@ -6,11 +6,19 @@ CONSOLE := docker compose exec app php bin/console
 
 .PHONY: up down migrate test
 
-up:
+up: backend/.env.local
 	docker compose build
 	docker compose run --rm --no-deps app composer install --no-interaction
 	docker compose up -d --wait
 	$(MAKE) migrate
+
+# Secrets for this machine only; git ignores the file. APP_SECRET is generated
+# once and kept: the sign-in limiter refuses to work without one.
+.PHONY: backend/.env.local
+backend/.env.local:
+	@grep -qs '^APP_SECRET=.' $@ || { \
+		echo "APP_SECRET=$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')" >> $@ && \
+		echo "Generated APP_SECRET in $@"; }
 
 down:
 	docker compose down

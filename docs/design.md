@@ -59,7 +59,7 @@ registration · status, waiver accepted at\
 refund · amount, request key, status\
 participant · added by account, name, · birth date, emergency contact
 
-A tenth table, `outbox`, stores emails waiting to be sent: recipient, message, status, attempts and next attempt time. Prices are stored in cents and times in UTC.
+A tenth table, `outbox`, stores emails waiting to be sent: recipient, message, status, attempts and next attempt time. Two more tables belong to Symfony rather than the application: `sessions` (D-4) and `cache_items`, which holds the sign-in attempt counters (D-15). Prices are stored in cents and times in UTC.
 
 ### Rules the database enforces
 
@@ -166,7 +166,7 @@ The React app talks to a JSON API. Paths are a first draft.
 
 Errors are JSON, `{"error": "<code>"}`: 401 `not_signed_in`, 403 `forbidden`, 404 `not_found`, 405 `method_not_allowed`, 422 `invalid_request` (including a body that can’t be read or isn’t JSON) and 500 `internal_error`, which hides the details and logs them.
 
-`POST /accounts` returns 201, or 409 `email_taken`; emails are compared ignoring case, and passwords need at least 12 characters. `POST /sessions` returns 204, or 401 `invalid_credentials`, which doesn’t say whether the email or the password was wrong.
+`POST /accounts` returns 201, or 409 `email_taken`; emails are compared ignoring case, and passwords need at least 12 characters. `POST /sessions` returns 204, or 401 `invalid_credentials`, which doesn’t say whether the email or the password was wrong, or 429 `too_many_attempts` once a limit in NFR-16 is reached (then even the right password is refused until the minute is over).
 
 Two other endpoints need careful answers:
 
@@ -177,6 +177,7 @@ Two other endpoints need careful answers:
 
 - Sign-in uses a session cookie that scripts can’t read, with sessions stored in PostgreSQL so several copies of the app can share them.
 - A session ends after 2 hours without a signed-in request. Each request that reads the signed-in user starts the 2 hours again; requests that don’t (such as the health check) leave it alone. There is no limit on total age. An expired session is rejected at once, though its row is only deleted later, by PHP’s occasional clean-up. Signing in gives the session a new ID, and changing the password signs the account out.
+- Sign-in attempts are limited with Symfony’s `login_throttling` (NFR-16, D-15). Each attempt is counted before the password is checked and, if it succeeds, given back; success also clears the count for that email and address. A lock per counter keeps parallel attempts from overwriting each other. The counters are keyed by a hash made with `APP_SECRET`, so no email or address is stored.
 - Every organizer query filters by the signed-in organizer, and every order query by the signed-in runner (NFR-10).
 - The payment stand-in uses made-up test tokens, so no card number ever reaches the app (NFR-11).
 

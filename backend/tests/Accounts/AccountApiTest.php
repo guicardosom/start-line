@@ -232,13 +232,20 @@ final class AccountApiTest extends DatabaseTestCase
         // A signed-in request reloads the user, which Symfony logs too.
         self::assertNotNull($this->userOfNextRequest());
         $collect();
+        // Enough failures to be blocked, which is logged too.
+        for ($i = 0; $i < 6; ++$i) {
+            $this->signIn(['email' => 'blocked@example.com']);
+            $collect();
+        }
+        self::assertResponseStatusCodeSame(429);
 
         $log = implode('', $lines);
         // Proof that the handler sees what security and request logging write.
         self::assertStringContainsString('"channel":"security"', $log);
         self::assertStringContainsString('"channel":"request"', $log);
         self::assertStringContainsString('BadCredentialsException', $log);
-        foreach (['ana@', 'nobody@', self::PASSWORD, 'wrong-password-1'] as $secret) {
+        self::assertStringContainsString('TooManyLoginAttempts', $log);
+        foreach (['ana@', 'nobody@', 'blocked@', self::PASSWORD, 'wrong-password-1'] as $secret) {
             self::assertStringNotContainsStringIgnoringCase($secret, $log);
         }
     }

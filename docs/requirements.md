@@ -110,6 +110,7 @@ Correctness comes before speed: NFR-1 to NFR-3 allow no exceptions, while the pe
 | NFR-13 | Accessibility | Checkout works by keyboard and meets WCAG 2.2 AA |
 | NFR-14 | Maintainability | Each module owns its tables, and other modules use its interface rather than querying them |
 | NFR-15 | Setup | The whole system starts locally with one command |
+| NFR-16 | Sign-in abuse | Per minute, at most 5 sign-in attempts fail for one email from one address, and at most 25 across all emails from one address; further attempts get 429 `too_many_attempts`. Successful sign-ins don’t use up either limit, but with more than 25 in progress at once from one address, the extra ones are refused |
 
 Speed results describe the computer they ran on. They are useful for comparing one version with the next, not for claiming production capacity.
 

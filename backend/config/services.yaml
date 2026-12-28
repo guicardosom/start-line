@@ -29,6 +29,26 @@ services:
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones
 
+    # Symfony's own limiter, defined here so that the key it hashes emails and
+    # addresses with is APP_SECRET. The built-in setup uses a hash of the compiled
+    # application instead, which anyone with the code can work out.
+    app.sign_in_limiter:
+        class: Symfony\Component\Security\Http\RateLimiter\DefaultLoginRateLimiter
+        arguments:
+            - '@limiter.sign_in_per_address'
+            - '@limiter.sign_in_per_email'
+            - '%kernel.secret%'
+
+    # A PostgreSQL advisory lock, so it works across copies of the app. It uses the
+    # request's existing connection and is held only while a counter is updated.
+    app.sign_in_lock_store:
+        class: Symfony\Component\Lock\Store\DoctrineDbalPostgreSqlStore
+        arguments: ['@doctrine.dbal.default_connection']
+
+    app.sign_in_lock_factory:
+        class: Symfony\Component\Lock\LockFactory
+        arguments: ['@app.sign_in_lock_store']
+
     # Opens its own database connection, so each PHP worker can use two.
     Symfony\Component\HttpFoundation\Session\Storage\Handler\PdoSessionHandler:
         arguments:

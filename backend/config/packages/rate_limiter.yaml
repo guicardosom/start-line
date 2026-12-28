@@ -1,0 +1,9 @@
+# Sign-in limits (NFR-16). A fixed window of 1 minute, counted per email and
+# address, and per address alone. The second is Symfony's default: 5 times the first.
+#
+# lock_factory: PHP processes share no memory, so adding 1 to a counter is a read
+# and then a write. Without a lock, parallel attempts overwrite each other's count.
+framework:
+    rate_limiter:
+        sign_in_per_email: { policy: fixed_window, limit: 5, interval: '1 minute', lock_factory: app.sign_in_lock_factory }
+        sign_in_per_address: { policy: fixed_window, limit: 25, interval: '1 minute', lock_factory: app.sign_in_lock_factory }

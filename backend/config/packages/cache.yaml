@@ -1,5 +1,11 @@
 framework:
     cache:
+        pools:
+            # Where the rate limiters keep their counters (D-15): the cache_items
+            # table, so every copy of the app sees the same counts.
+            cache.rate_limiter:
+                adapter: cache.adapter.doctrine_dbal
+                provider: doctrine.dbal.default_connection
         # Unique name of your app: used to compute stable namespaces for cache keys.
         #prefix_seed: your_vendor_name/app_name
 
