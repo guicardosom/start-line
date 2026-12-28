@@ -11,6 +11,7 @@ use App\Registration\HoldService;
 use App\Registration\ReleaseOutcome;
 use App\Tests\Support\DatabaseTestCase;
 use App\Tests\Support\Fixtures;
+use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
 
 final class HoldServiceTest extends DatabaseTestCase
@@ -34,7 +35,7 @@ final class HoldServiceTest extends DatabaseTestCase
         $this->fixtures = new Fixtures($this->db);
         $this->clock = new MockClock('2027-01-10T12:00:00+00:00');
         $counter = new SpotCounter($this->db);
-        $this->expirer = new HoldExpirer($this->db, $counter, $this->clock);
+        $this->expirer = new HoldExpirer($this->db, $counter, $this->clock, new NullLogger());
         $this->holds = new HoldService($this->db, new EventCatalog($this->db), $counter, $this->expirer, $this->clock);
 
         $this->accountId = $this->fixtures->account();

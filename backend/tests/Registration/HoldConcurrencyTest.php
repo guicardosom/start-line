@@ -82,6 +82,69 @@ final class HoldConcurrencyTest extends DatabaseTestCase
     }
 
     /**
+     * A release refuses an overdue hold, so the two can only meet around the expiry
+     * instant: the release reads its clock just before, is held up on the row, and
+     * the expiry starts just after.
+     */
+    public function testReleaseRacingExpiryReturnsTheSpotOnce(): void
+    {
+        $distanceId = $this->fixtures->distance($this->fixtures->event(), capacity: 5);
+        $holds = static::getContainer()->get(HoldService::class);
+        for ($i = 0; $i < 3; $i++) {
+            $holds->startHold($this->fixtures->account("other{$i}@example.com"), $distanceId);
+        }
+        $accountId = $this->fixtures->account();
+        $holdId = $holds->startHold($accountId, $distanceId)->hold->holdId;
+        $expiresAt = new \DateTimeImmutable('+5 seconds');
+        $this->db->executeStatement('UPDATE hold SET expires_at = ? WHERE id = ?', [$expiresAt->format('Y-m-d\TH:i:s.uP'), $holdId]);
+
+        $release = new Process(['php', 'bin/console', 'app:hold:release', (string) $accountId, (string) $holdId, '--env=test']);
+        $expiry = new Process(['php', 'bin/console', 'app:hold:expire-overdue', '--env=test']);
+
+        $this->db->beginTransaction();
+        try {
+            // The gate: both can still read the hold, but neither can update it.
+            $this->db->fetchOne('SELECT id FROM hold WHERE id = ? FOR UPDATE', [$holdId]);
+
+            $release->start();
+            $this->waitForBlocked(1, $release);
+            self::assertLessThan($expiresAt, new \DateTimeImmutable(), 'The release reached the row too late.');
+
+            time_sleep_until((float) $expiresAt->format('U.u') + 0.1);
+            $expiry->start();
+            $this->waitForBlocked(2, $expiry);
+        } finally {
+            $this->db->rollBack();
+        }
+        $release->wait();
+        $expiry->wait();
+
+        // The release was first in the queue for the row, so it wins; the expiry gets nothing.
+        self::assertSame(['Released', '0'], [trim($release->getOutput()), trim($expiry->getOutput())], $release->getErrorOutput().$expiry->getErrorOutput());
+        self::assertSame('released', $this->db->fetchOne('SELECT status FROM hold WHERE id = ?', [$holdId]));
+        $this->assertSpots($distanceId, 3);
+    }
+
+    /**
+     * Returns once this many processes are waiting for a lock. Call inside the gate's transaction.
+     */
+    private function waitForBlocked(int $count, Process ...$processes): void
+    {
+        $deadline = microtime(true) + 30;
+        do {
+            usleep(50_000);
+            // Inside a transaction Postgres caches these statistics, so drop the cache.
+            $this->db->executeStatement('SELECT pg_stat_clear_snapshot()');
+            $waiting = $this->db->fetchOne(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            );
+        } while ($waiting < $count && microtime(true) < $deadline);
+
+        $errors = implode('', array_map(fn (Process $p) => $p->getErrorOutput(), $processes));
+        self::assertSame($count, $waiting, 'Not every process reached the gate. '.$errors);
+    }
+
+    /**
      * Processes start one after another, so left alone they would mostly take turns.
      * This locks a table against writes (reads still work), waits until
      * every process is stuck on its first write to it, then lets them all go at once.
@@ -99,15 +162,7 @@ final class HoldConcurrencyTest extends DatabaseTestCase
                 $process->start();
             }
 
-            $deadline = microtime(true) + 30;
-            do {
-                usleep(50_000);
-                // Inside a transaction Postgres caches these statistics, so drop the cache.
-                $this->db->executeStatement('SELECT pg_stat_clear_snapshot()');
-                $waiting = $this->db->fetchOne(
-                    "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
-                );
-            } while ($waiting < \count($processes) && microtime(true) < $deadline);
+            $this->waitForBlocked(\count($processes), ...$processes);
         } finally {
             $this->db->rollBack();
         }
@@ -115,9 +170,6 @@ final class HoldConcurrencyTest extends DatabaseTestCase
         foreach ($processes as $process) {
             $process->wait();
         }
-
-        $errors = implode('', array_map(fn (Process $p) => $p->getErrorOutput(), $processes));
-        self::assertSame(\count($processes), $waiting, 'Not every process reached the gate. '.$errors);
 
         return array_count_values(array_map(fn (Process $p) => trim($p->getOutput()), $processes));
     }

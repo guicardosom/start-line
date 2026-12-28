@@ -129,6 +129,14 @@ The worker is the same Symfony code started with a different command, in its own
 
 Every job is safe to repeat, except that a crash at the wrong moment can send an email twice. That is better than never sending it.
 
+So far the worker (`app:worker`) expires holds and checks the counter; the other jobs, and confirmed registrations in the check, come with payments.
+
+- It expires up to 500 holds a round, oldest first, each in its own transaction. One that fails is logged and tried again next round.
+- The check reads both numbers in one repeatable-read transaction, so holds taken during a rush don't look like differences. `app:counter:check` runs it by hand and exits with 1 if there is a difference.
+- A job that fails is logged and runs again at its next turn. The database connection is closed after each job, so the worker recovers from a database restart by itself.
+- On SIGTERM it finishes the current job and exits. The PHP image's default stop signal is SIGQUIT, so `compose.yaml` sets SIGTERM for the worker.
+- Unlike the web app, it sees code changes only when restarted; `make up` restarts it.
+
 ## Failure handling
 
 The hardest failure is a crash after the provider charges the card but before the app records it. The payment is still `pending` in the database, so the worker asks the provider what happened to its request key.
@@ -201,7 +209,7 @@ So for another distance, `registration_closed` wins over `hold_exists`, and `hol
 
 ## Observability
 
-Each request gets an ID that appears in every log line it causes, including the worker’s. The first metrics to collect are the ones that show where a rush gets stuck:
+Each request gets an ID that appears in every log line it causes, including the worker’s (not yet: the worker’s current jobs have no request behind them). The first metrics to collect are the ones that show where a rush gets stuck:
 
 - Request latency and errors by endpoint
 - Holds taken, expired and refused

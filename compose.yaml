@@ -14,11 +14,27 @@ services:
         restart: true # nginx looks up the app's address only when it starts
 
   app:
+    image: start-line-app
     build:
       context: .
       dockerfile: docker/php/Dockerfile
     # Run as your own user so files created in ./backend belong to you.
     # The Makefile sets these; 1000 is the usual first user on Ubuntu.
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # The same code as "app", started as a long-running command instead of PHP-FPM.
+  worker:
+    image: start-line-app
+    pull_policy: never # built by the "app" service
+    command: ["php", "bin/console", "app:worker"]
+    # The PHP-FPM image asks to be stopped with SIGQUIT, which the worker ignores.
+    stop_signal: SIGTERM
+    restart: unless-stopped
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     volumes:
       - ./backend:/app

@@ -4,7 +4,9 @@ namespace App\Registration;
 
 use App\Events\SpotCounter;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\ParameterType;
 use Psr\Clock\ClockInterface;
+use Psr\Log\LoggerInterface;
 
 final class HoldExpirer
 {
@@ -12,6 +14,7 @@ final class HoldExpirer
         private readonly Connection $db,
         private readonly SpotCounter $spots,
         private readonly ClockInterface $clock,
+        private readonly LoggerInterface $logger,
     ) {
     }
 
@@ -40,6 +43,32 @@ final class HoldExpirer
 
             return true;
         });
+    }
+
+    /**
+     * Expires overdue holds, oldest first, and returns how many. One that fails is
+     * logged and left for the next call.
+     */
+    public function expireOverdue(int $limit = 500): int
+    {
+        $holdIds = $this->db->fetchFirstColumn(
+            "SELECT id FROM hold WHERE status = 'active' AND expires_at <= :now ORDER BY expires_at LIMIT :limit",
+            ['now' => $this->clock->now()->format('Y-m-d\TH:i:s.uP'), 'limit' => $limit],
+            ['limit' => ParameterType::INTEGER],
+        );
+
+        $expired = 0;
+        foreach ($holdIds as $holdId) {
+            try {
+                if ($this->expire($holdId)) {
+                    ++$expired;
+                }
+            } catch (\Throwable $e) {
+                $this->logger->error('Could not expire a hold', ['hold_id' => $holdId, 'exception' => $e]);
+            }
+        }
+
+        return $expired;
     }
 
     /**
