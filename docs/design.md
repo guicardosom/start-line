@@ -131,10 +131,11 @@ Every job is safe to repeat, except that a crash at the wrong moment can send an
 
 So far the worker (`app:worker`) expires holds and checks the counter; the other jobs, and confirmed registrations in the check, come with payments.
 
-- It expires up to 500 holds a round, oldest first, each in its own transaction. One that fails is logged and tried again next round.
+- A round expires every hold that was overdue when it started, oldest first, each in its own transaction. It reads them 500 at a time, carrying on after the last one read, so one that fails is logged, tried again next round, and never holds back the others. Holds that fall due during the round wait for the next one, so a round always ends. A large backlog delays the counter check until it is cleared.
+- If the database is lost during a round, the round ends with one error instead of one for every hold left.
 - The check reads both numbers in one repeatable-read transaction, so holds taken during a rush don't look like differences. `app:counter:check` runs it by hand and exits with 1 if there is a difference.
-- A job that fails is logged and runs again at its next turn. The database connection is closed after each job, so the worker recovers from a database restart by itself.
-- On SIGTERM it finishes the current job and exits. The PHP image's default stop signal is SIGQUIT, so `compose.yaml` sets SIGTERM for the worker.
+- A job that fails is logged and runs again at its next turn. The database connection is closed after each job, so a database restart between rounds costs no failed job. A connection lost during a job fails that job, and the next one connects afresh.
+- On SIGTERM it finishes the hold or job it is on and exits. The PHP image's default stop signal is SIGQUIT, so `compose.yaml` sets SIGTERM for the worker.
 - Unlike the web app, it sees code changes only when restarted; `make up` restarts it.
 
 ## Failure handling

@@ -46,27 +46,50 @@ final class HoldExpirer
     }
 
     /**
-     * Expires overdue holds, oldest first, and returns how many. One that fails is
-     * logged and left for the next call.
+     * Expires every hold that is overdue when the call starts, oldest first, and returns
+     * how many. One that fails is logged and left for the next call.
+     *
+     * @param ?\Closure(): bool $shouldStop asked before each hold; true ends the call early
      */
-    public function expireOverdue(int $limit = 500): int
+    public function expireOverdue(int $batchSize = 500, ?\Closure $shouldStop = null): int
     {
-        $holdIds = $this->db->fetchFirstColumn(
-            "SELECT id FROM hold WHERE status = 'active' AND expires_at <= :now ORDER BY expires_at LIMIT :limit",
-            ['now' => $this->clock->now()->format('Y-m-d\TH:i:s.uP'), 'limit' => $limit],
-            ['limit' => ParameterType::INTEGER],
-        );
-
+        // Fixed for the whole call: with a moving "now", holds that keep falling due
+        // could keep the loop going for ever.
+        $cutoff = $this->clock->now()->format('Y-m-d\TH:i:s.uP');
+        // Where the last batch ended. The next one starts after it, so a hold that
+        // fails is not read again, and can't hold back the ones behind it.
+        $afterExpiry = '-infinity';
+        $afterId = 0;
         $expired = 0;
-        foreach ($holdIds as $holdId) {
-            try {
-                if ($this->expire($holdId)) {
-                    ++$expired;
+
+        do {
+            $holds = $this->db->fetchAllAssociative(
+                "SELECT id, expires_at FROM hold
+                 WHERE status = 'active' AND expires_at <= :cutoff
+                   AND (expires_at, id) > (:after_expiry, :after_id)
+                 ORDER BY expires_at, id
+                 LIMIT :limit",
+                ['cutoff' => $cutoff, 'after_expiry' => $afterExpiry, 'after_id' => $afterId, 'limit' => $batchSize],
+                ['limit' => ParameterType::INTEGER],
+            );
+
+            foreach ($holds as ['id' => $afterId, 'expires_at' => $afterExpiry]) {
+                if (null !== $shouldStop && $shouldStop()) {
+                    return $expired;
                 }
-            } catch (\Throwable $e) {
-                $this->logger->error('Could not expire a hold', ['hold_id' => $holdId, 'exception' => $e]);
+
+                try {
+                    if ($this->expire($afterId)) {
+                        ++$expired;
+                    }
+                } catch (\Throwable $e) {
+                    // If the database is gone, every other hold would fail too. This
+                    // then throws, which ends the call with one error instead of many.
+                    $this->db->fetchOne('SELECT 1');
+                    $this->logger->error('Could not expire a hold', ['hold_id' => $afterId, 'exception' => $e]);
+                }
             }
-        }
+        } while (\count($holds) === $batchSize);
 
         return $expired;
     }

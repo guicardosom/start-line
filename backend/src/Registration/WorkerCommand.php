@@ -41,7 +41,7 @@ final class WorkerCommand
         }
 
         // Like CancellationToken: the handler only sets a flag, and the loop looks at
-        // it between jobs, so a job is never cut off half way.
+        // it between jobs and between holds, so a transaction is never cut off half way.
         pcntl_async_signals(true);
         $stop = function (): void {
             $this->stopping = true;
@@ -105,7 +105,8 @@ final class WorkerCommand
 
     private function expireHolds(): void
     {
-        $expired = $this->expirer->expireOverdue();
+        // A large backlog takes a while, so a stop request is checked between holds.
+        $expired = $this->expirer->expireOverdue(shouldStop: fn (): bool => $this->stopping);
         if ($expired > 0) {
             $this->logger->info('Expired holds', ['count' => $expired]);
         }

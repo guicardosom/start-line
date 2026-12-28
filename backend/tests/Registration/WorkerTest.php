@@ -9,11 +9,19 @@ use App\Registration\CounterDifference;
 use App\Registration\HoldExpirer;
 use App\Registration\HoldService;
 use App\Registration\ReleaseOutcome;
+use App\Registration\WorkerCommand;
 use App\Tests\Support\DatabaseTestCase;
 use App\Tests\Support\Fixtures;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
+use Monolog\Handler\TestHandler;
+use Monolog\Logger;
+use Psr\Clock\ClockInterface;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Clock\NativeClock;
+use Symfony\Component\Console\Output\NullOutput;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Process\Process;
 
@@ -60,6 +68,177 @@ final class WorkerTest extends DatabaseTestCase
         self::assertSame('expired', $this->holdStatus($second));
         $log = static::getContainer()->get('monolog.handler.test');
         self::assertTrue($log->hasErrorThatContains('Could not expire a hold'));
+    }
+
+    public function testOneRoundExpiresMoreThanABatchDespiteAFailingHold(): void
+    {
+        $eventId = $this->fixtures->event();
+        $broken = $this->fixtures->distance($eventId);
+        $healthy = $this->fixtures->distance($eventId, capacity: 1000);
+        $failing = $this->hold($broken, 'a@example.com');
+        $this->overdue($failing, 2); // the oldest, so it is tried first
+        $this->db->executeStatement('UPDATE distance SET spots_taken = 0 WHERE id = ?', [$broken]);
+        $this->overdueHolds($healthy, 600);
+
+        self::assertSame(600, $this->expirer()->expireOverdue());
+
+        self::assertSame(0, $this->spotsTaken($healthy));
+        self::assertSame('active', $this->holdStatus($failing));
+    }
+
+    public function testMoreFailingHoldsThanABatchDoNotBlockNewerOnes(): void
+    {
+        $eventId = $this->fixtures->event();
+        $broken = $this->fixtures->distance($eventId);
+        $healthy = $this->fixtures->distance($eventId);
+        $this->overdueHolds($broken, 5); // all with the same expiry time
+        $this->db->executeStatement('UPDATE distance SET spots_taken = 0 WHERE id = ?', [$broken]);
+        $newer = $this->hold($healthy, 'a@example.com');
+        $this->overdue($newer, 0);
+
+        self::assertSame(1, $this->expirer()->expireOverdue(batchSize: 2));
+
+        self::assertSame('expired', $this->holdStatus($newer));
+        $log = static::getContainer()->get('monolog.handler.test');
+        $errors = array_filter($log->getRecords(), fn ($record) => 'Could not expire a hold' === $record->message);
+        self::assertCount(5, $errors, 'each failing hold is tried once a round');
+    }
+
+    public function testARoundEndsWhileHoldsKeepFallingDue(): void
+    {
+        $distanceId = $this->fixtures->distance($this->fixtures->event(), capacity: 100);
+        $this->overdueHolds($distanceId, 3);
+        $added = 0;
+        // Runs before each hold, so a new one falls due as fast as they are expired.
+        // It stops at 20 so that a round that never ends fails instead of hanging.
+        $addAnother = function () use ($distanceId, &$added): bool {
+            if ($added < 20) {
+                $this->overdueHolds($distanceId, 1, age: '0 seconds', first: 100 + $added++);
+            }
+
+            return false;
+        };
+
+        self::assertSame(3, $this->expirer()->expireOverdue(batchSize: 1, shouldStop: $addAnother));
+    }
+
+    public function testARoundStopsBetweenHoldsWhenAsked(): void
+    {
+        $distanceId = $this->fixtures->distance($this->fixtures->event());
+        $this->overdueHolds($distanceId, 5);
+        $asked = 0;
+
+        $expired = $this->expirer()->expireOverdue(shouldStop: function () use (&$asked): bool {
+            return ++$asked > 2;
+        });
+
+        self::assertSame(2, $expired);
+        self::assertSame(3, $this->spotsTaken($distanceId));
+    }
+
+    public function testALostDatabaseEndsTheRoundInsteadOfFailingEveryHold(): void
+    {
+        $distanceId = $this->fixtures->distance($this->fixtures->event());
+        $this->overdueHolds($distanceId, 5);
+        // A connection that stops working at the first hold and stays that way.
+        $db = new class($this->db->getParams(), $this->db->getDriver()) extends Connection {
+            public int $transactions = 0;
+
+            public function transactional(\Closure $func): mixed
+            {
+                ++$this->transactions;
+
+                throw new \RuntimeException('connection lost');
+            }
+
+            public function fetchOne(string $query, array $params = [], array $types = []): mixed
+            {
+                throw new \RuntimeException('still lost');
+            }
+        };
+        $log = new TestHandler();
+        $expirer = new HoldExpirer($db, new SpotCounter($db), new NativeClock(), new Logger('test', [$log]));
+
+        try {
+            $expirer->expireOverdue();
+            self::fail('The round should have ended with an error.');
+        } catch (\RuntimeException $e) {
+            self::assertSame('still lost', $e->getMessage());
+        }
+
+        self::assertSame(1, $db->transactions);
+        self::assertSame([], $log->getRecords());
+    }
+
+    public function testAJobThatThrowsDoesNotStopTheOtherJobsOrTheNextRound(): void
+    {
+        $distanceId = $this->fixtures->distance($this->fixtures->event());
+        $holdId = $this->hold($distanceId, 'a@example.com');
+        $this->overdue($holdId, 1);
+        $this->db->executeStatement('UPDATE distance SET spots_taken = 2 WHERE id = ?', [$distanceId]);
+        $log = new TestHandler();
+        // The expiry job reads the clock first, so this makes its first run throw.
+        $worker = $this->worker($this->ownConnection(), $log, function (): void {
+            throw new \RuntimeException('made to fail');
+        });
+
+        $worker(new NullOutput(), rounds: 2);
+
+        self::assertTrue($log->hasErrorThatContains('Worker job failed'));
+        self::assertTrue($log->hasErrorThatContains('Counter differs'), 'the other job did not run');
+        self::assertSame('expired', $this->holdStatus($holdId), 'the next round did not run');
+    }
+
+    /**
+     * Killed between two rounds, as by a database restart.
+     */
+    public function testTheNextRoundSucceedsAfterTheConnectionIsKilled(): void
+    {
+        $distanceId = $this->fixtures->distance($this->fixtures->event());
+        $first = $this->hold($distanceId, 'a@example.com');
+        $this->overdue($first, 1);
+        $workerDb = $this->ownConnection();
+        $log = new TestHandler();
+        $backend = null;
+        $worker = $this->worker($workerDb, $log, function () use ($workerDb, &$backend): void {
+            $backend = $workerDb->fetchOne('SELECT pg_backend_pid()');
+        });
+
+        $worker(new NullOutput(), rounds: 1);
+        self::assertSame('expired', $this->holdStatus($first));
+
+        // Waits up to 5 seconds for it to be gone. If the worker already closed it, this
+        // does nothing.
+        $this->db->fetchOne('SELECT pg_terminate_backend(?, 5000)', [$backend]);
+        $second = $this->hold($distanceId, 'b@example.com');
+        $this->overdue($second, 1);
+
+        $worker(new NullOutput(), rounds: 1);
+
+        self::assertSame('expired', $this->holdStatus($second));
+        self::assertFalse($log->hasErrorRecords(), 'a job failed after the kill');
+    }
+
+    /**
+     * Killed while a job is using it: that job fails, the next round doesn't.
+     */
+    public function testTheNextRoundSucceedsAfterTheConnectionIsKilledDuringAJob(): void
+    {
+        $distanceId = $this->fixtures->distance($this->fixtures->event());
+        $holdId = $this->hold($distanceId, 'a@example.com');
+        $this->overdue($holdId, 1);
+        $workerDb = $this->ownConnection();
+        $log = new TestHandler();
+        $worker = $this->worker($workerDb, $log, function () use ($workerDb): void {
+            $this->db->fetchOne('SELECT pg_terminate_backend(?, 5000)', [$workerDb->fetchOne('SELECT pg_backend_pid()')]);
+        });
+
+        $worker(new NullOutput(), rounds: 1);
+        self::assertTrue($log->hasErrorThatContains('Worker job failed'));
+        self::assertSame('active', $this->holdStatus($holdId));
+
+        $worker(new NullOutput(), rounds: 1);
+        self::assertSame('expired', $this->holdStatus($holdId));
     }
 
     public function testCounterCheckFindsDrift(): void
@@ -119,6 +298,27 @@ final class WorkerTest extends DatabaseTestCase
 
         self::assertSame(0, $worker->getExitCode(), $worker->getErrorOutput());
         self::assertLessThan(3, microtime(true) - $signalled);
+    }
+
+    public function testSigtermStopsTheWorkerInTheMiddleOfALargeBacklog(): void
+    {
+        $distanceId = $this->fixtures->distance($this->fixtures->event(), capacity: 5000);
+        $this->overdueHolds($distanceId, 5000);
+        $worker = new Process(['php', 'bin/console', 'app:worker', '--env=test']);
+        $worker->start();
+
+        $deadline = microtime(true) + 30;
+        while (5000 === $this->spotsTaken($distanceId) && $worker->isRunning() && microtime(true) < $deadline) {
+            usleep(10_000);
+        }
+        $signalled = microtime(true);
+        $worker->signal(\SIGTERM);
+        $worker->wait();
+
+        self::assertSame(0, $worker->getExitCode(), $worker->getErrorOutput());
+        self::assertLessThan(3, microtime(true) - $signalled);
+        self::assertGreaterThan(0, $this->spotsTaken($distanceId), 'it finished the backlog before stopping');
+        self::assertLessThan(5000, $this->spotsTaken($distanceId));
     }
 
     /**
@@ -223,6 +423,65 @@ final class WorkerTest extends DatabaseTestCase
             'UPDATE hold SET expires_at = ? WHERE id = ?',
             [(new \DateTimeImmutable("-{$minutes} minutes"))->format(\DATE_ATOM), $holdId],
         );
+    }
+
+    /**
+     * Many overdue holds in one statement, each with its own account, since an
+     * account can have only one active hold.
+     */
+    private function overdueHolds(int $distanceId, int $count, string $age = '1 minute', int $first = 1): void
+    {
+        $this->db->executeStatement(
+            "WITH a AS (
+                INSERT INTO account (email, password_hash, role)
+                SELECT 'bulk-' || CAST(:distance AS int) || '-' || n || '@example.com', 'not-a-real-hash', 'runner'
+                FROM generate_series(CAST(:first AS int), CAST(:last AS int)) n
+                RETURNING id
+            ), o AS (
+                INSERT INTO orders (account_id, price_cents, status, created_at)
+                SELECT id, 5000, 'open', now() FROM a
+                RETURNING id, account_id
+            )
+            INSERT INTO hold (order_id, account_id, distance_id, status, expires_at)
+            SELECT id, account_id, :distance, 'active', clock_timestamp() - CAST(:age AS interval) FROM o",
+            ['distance' => $distanceId, 'first' => $first, 'last' => $first + $count - 1, 'age' => $age],
+        );
+        $this->db->executeStatement('UPDATE distance SET spots_taken = spots_taken + ? WHERE id = ?', [$count, $distanceId]);
+    }
+
+    /**
+     * A second connection for a worker, so that killing it leaves the test's alone.
+     */
+    private function ownConnection(): Connection
+    {
+        return DriverManager::getConnection($this->db->getParams());
+    }
+
+    /**
+     * A worker on that connection, which calls $onFirstRead when its expiry job first
+     * reads the clock.
+     */
+    private function worker(Connection $db, TestHandler $log, \Closure $onFirstRead): WorkerCommand
+    {
+        $clock = new class($onFirstRead) implements ClockInterface {
+            public function __construct(private ?\Closure $onFirstRead)
+            {
+            }
+
+            public function now(): \DateTimeImmutable
+            {
+                [$hook, $this->onFirstRead] = [$this->onFirstRead, null];
+                if (null !== $hook) {
+                    $hook();
+                }
+
+                return new \DateTimeImmutable();
+            }
+        };
+        $logger = new Logger('test', [$log]);
+        $spots = new SpotCounter($db);
+
+        return new WorkerCommand(new HoldExpirer($db, $spots, $clock, $logger), new CounterCheck($db, $spots), $db, $logger);
     }
 
     private function holdStatus(int $holdId): string
