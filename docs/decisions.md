@@ -4,7 +4,7 @@ Dec 27, 2026 · @Gui
 
 ## Summary
 
-Fifteen decisions shape version 1, and all of them are accepted. The [requirements](https://claude.ai/artifact/3sGQsMUeRL7cHSkNRWX6Wn) say what the system must do, and the [design document](https://claude.ai/artifact/HUhXGSVrKe728Q8JJh1sqL) shows how these decisions fit together.
+Sixteen decisions shape version 1, and all of them are accepted. The [requirements](https://claude.ai/artifact/3sGQsMUeRL7cHSkNRWX6Wn) say what the system must do, and the [design document](https://claude.ai/artifact/HUhXGSVrKe728Q8JJh1sqL) shows how these decisions fit together.
 
 | ID | Decision | Status | Date |
 | --- | --- | --- | --- |
@@ -23,6 +23,7 @@ Fifteen decisions shape version 1, and all of them are accepted. The [requiremen
 | D-13 | Start without a cache | Accepted | Dec 27, 2026 |
 | D-14 | Use Doctrine DBAL and Migrations, not the ORM | Accepted | Dec 27, 2026 |
 | D-15 | Limit sign-in attempts in the app, counted in PostgreSQL | Accepted | Dec 28, 2026 |
+| D-16 | Give a released hold its own status | Accepted | Dec 28, 2026 |
 
 ## Architecture and stack
 
@@ -189,6 +190,18 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 
 **Revisit when:** the worker can’t keep up. A second copy or a message queue would come next.
 
+### D-16: Give a released hold its own status
+
+**Decision:** a runner can release their own active hold (`DELETE /holds/{id}`). The hold and its order become `released`, and the spot returns in the same transaction.
+
+**Alternatives:** reuse `expired`, which needs no schema change.
+
+**Why:** abandoned checkouts and deliberate releases can then be told apart, for example when deciding whether too many holds are abandoned (D-5).
+
+**Cost:** a migration, and one more status for later code to handle. Rolling the migration back turns `released` into `expired`, so the difference is lost. For plan 2: a hold with a pending payment can’t be released, because the charge may still succeed.
+
+**Revisit when:** nothing uses the difference between `released` and `expired`.
+
 ## Scope
 
 ### D-9: Require an account, with one active hold at a time
@@ -242,7 +255,7 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 Record a decision when changing it later would be expensive, or when someone could reasonably ask “why did you do it that way?” Add a row to the summary, then copy this template:
 
 ```
-D-16: The decision, as a short instruction
+D-17: The decision, as a short instruction
 
 Decision: what we will do.
 Alternatives: what else we considered.

@@ -81,8 +81,8 @@ These hold even if the application code has a bug.
 | Record | Statuses |
 | --- | --- |
 | `event` | draft, published |
-| `orders` | open, completed, expired, refunded |
-| `hold` | active, used, expired |
+| `orders` | open, completed, expired, refunded, released |
+| `hold` | active, used, expired, released |
 | `registration` | confirmed, cancelled |
 | `payment` | pending, paid, failed |
 | `refund` | pending, sent |
@@ -106,6 +106,10 @@ WHERE id = :id AND spots_taken < capacity;
 ```
 
 It runs last in step 1 because every runner competes for that row, so it should stay locked for as short a time as possible.
+
+**Releasing** (RUN-9, D-16) is one transaction: mark the hold `released` if it is the runner’s own, still `active` and not overdue, mark the order `released`, then subtract 1 from `spots_taken`. An overdue hold counts as expired even if the worker hasn’t reached it: the release is refused and the hold is expired there and then. For plan 2: a hold with a pending payment can’t be released, because the charge may still succeed.
+
+**Releasing and expiring can’t both win** either, for the same reason as below.
 
 **Finishing and expiring can’t both win.** Each updates the hold only where its status is still `active`, so the second one changes nothing. If expiry won, the late payment rule applies: take a new spot if one is left, otherwise refund in full (SYS-4).
 
@@ -156,6 +160,7 @@ The React app talks to a JSON API. Paths are a first draft.
 | `POST /sessions`, `DELETE /sessions` | Anyone | Sign in and out |
 | `GET /events`, `GET /events/{id}` | Anyone | Browse events, prices and spots left |
 | `POST /holds` | Runner | Hold a spot in a distance |
+| `DELETE /holds/{id}` | Runner | Release their own active hold |
 | `GET /orders/{id}` | Runner | See the time left, or the payment and registration status |
 | `POST /orders/{id}/payments` | Runner | Send participant details and pay; needs an `Idempotency-Key` header |
 | `GET /registrations` | Runner | List the registrations they made |
@@ -170,8 +175,9 @@ Errors are JSON, `{"error": "<code>"}`: 401 `not_signed_in`, 403 `forbidden`, 40
 
 Some endpoints need careful answers:
 
-- **`POST /holds`** takes `{"distanceId": 1}` and returns 201 with the new hold (`orderId`, `distanceId`, `priceCents`, `expiresAt`), 200 with the same body when repeated, or 409 with a reason: `sold_out`, `registration_closed` or `hold_exists`. An unknown or draft distance is 404 `not_found`.
-- **`GET /orders/{id}`** returns `id`, `status`, `priceCents` and `hold` (`distanceId`, `status`, `expiresAt`). Another runner’s order is 404 `not_found`.
+- **`POST /holds`** takes `{"distanceId": 1}` and returns 201 with the new hold (`holdId`, `orderId`, `distanceId`, `priceCents`, `expiresAt`), 200 with the same body when repeated, or 409 with a reason: `sold_out`, `registration_closed` or `hold_exists`. An unknown or draft distance is 404 `not_found`.
+- **`GET /orders/{id}`** returns `id`, `status`, `priceCents` and `hold` (`holdId`, `distanceId`, `status`, `expiresAt`). Another runner’s order is 404 `not_found`.
+- **`DELETE /holds/{id}`** returns 204 once the spot is back. A hold that doesn’t exist, or is another runner’s, is 404 `not_found`. The runner’s own hold that is already released, expired (or overdue) or used is 409 `hold_not_active`, so a second release gets 409.
 - **`POST /orders/{id}/payments`** returns 200 when confirmed, 202 while the result is unknown, and 402 when declined.
 
 `POST /holds` checks in this order, and the first match answers:
@@ -231,4 +237,4 @@ k6 simulates the rush on the same computer: 5,000 signed-in runners compete for 
 
 **Table relationships (one to many):** account -> event -> distance; account -> orders; orders -> hold, registration, payment; payment -> refund; distance -> hold, registration; participant -> registration.
 
-**Registration states:** held -> confirmed (payment succeeds) -> cancelled (organizer cancels, full refund). Held -> expired (time runs out). A late successful payment is confirmed if a spot is left, otherwise refunded. A failed payment can be retried while the hold lasts.
+**Registration states:** held -> confirmed (payment succeeds) -> cancelled (organizer cancels, full refund). Held -> expired (time runs out). Held -> released (runner releases it). A late successful payment is confirmed if a spot is left, otherwise refunded. A failed payment can be retried while the hold lasts.

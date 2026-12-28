@@ -6,6 +6,7 @@ use App\Accounts\AccountUser;
 use App\Shared\JsonRequest;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 use Symfony\Component\Routing\Attribute\Route;
@@ -44,9 +45,20 @@ final class HoldController
         };
     }
 
+    #[Route('/holds/{id}', methods: ['DELETE'], requirements: ['id' => '\d{1,18}'])]
+    public function release(int $id, #[CurrentUser] AccountUser $user): Response
+    {
+        return match ($this->holds->release($user->id, $id)) {
+            ReleaseOutcome::Released => new Response(status: 204),
+            ReleaseOutcome::NotActive => new JsonResponse(['error' => 'hold_not_active'], 409),
+            ReleaseOutcome::NotFound => throw new NotFoundHttpException(),
+        };
+    }
+
     private function hold(HoldView $hold, int $status): JsonResponse
     {
         return new JsonResponse([
+            'holdId' => $hold->holdId,
             'orderId' => $hold->orderId,
             'distanceId' => $hold->distanceId,
             'priceCents' => $hold->priceCents,

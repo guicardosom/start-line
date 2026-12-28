@@ -8,6 +8,7 @@ use App\Registration\HoldExpirer;
 use App\Registration\HoldOutcome;
 use App\Registration\HoldResult;
 use App\Registration\HoldService;
+use App\Registration\ReleaseOutcome;
 use App\Tests\Support\DatabaseTestCase;
 use App\Tests\Support\Fixtures;
 use Symfony\Component\Clock\MockClock;
@@ -200,6 +201,29 @@ final class HoldServiceTest extends DatabaseTestCase
         $this->start();
         $holdId = $this->db->fetchOne('SELECT id FROM hold');
         $this->clock->sleep(599);
+
+        self::assertFalse($this->expirer->expire($holdId));
+        self::assertSame(1, $this->spotsTaken($this->distanceId));
+    }
+
+    public function testHoldCannotBeReleasedFromTheMomentItExpires(): void
+    {
+        $holdId = $this->start()->hold->holdId;
+        $this->clock->sleep(600);
+
+        self::assertSame(ReleaseOutcome::NotActive, $this->holds->release($this->accountId, $holdId));
+        self::assertSame('expired', $this->db->fetchOne('SELECT status FROM hold'));
+        self::assertSame(0, $this->spotsTaken($this->distanceId));
+    }
+
+    public function testReleasedHoldIsNotExpiredLater(): void
+    {
+        $holdId = $this->start()->hold->holdId;
+        $this->holds->startHold($this->fixtures->account('other@example.com'), $this->distanceId);
+        $this->clock->sleep(599);
+
+        self::assertSame(ReleaseOutcome::Released, $this->holds->release($this->accountId, $holdId));
+        $this->clock->sleep(1);
 
         self::assertFalse($this->expirer->expire($holdId));
         self::assertSame(1, $this->spotsTaken($this->distanceId));

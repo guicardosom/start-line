@@ -2,6 +2,7 @@
 
 namespace App\Tests\Registration;
 
+use App\Registration\HoldService;
 use App\Tests\Support\DatabaseTestCase;
 use App\Tests\Support\Fixtures;
 use Symfony\Component\Process\Process;
@@ -56,20 +57,44 @@ final class HoldConcurrencyTest extends DatabaseTestCase
         $this->assertHeld($distanceId, 1);
     }
 
+    public function testParallelReleasesReturnTheSpotOnce(): void
+    {
+        $distanceId = $this->fixtures->distance($this->fixtures->event(), capacity: 5);
+        $holds = static::getContainer()->get(HoldService::class);
+        // Other runners' holds, so returning the spot twice would show in the count.
+        for ($i = 0; $i < 3; $i++) {
+            $holds->startHold($this->fixtures->account("other{$i}@example.com"), $distanceId);
+        }
+        $accountId = $this->fixtures->account();
+        $holdId = $holds->startHold($accountId, $distanceId)->hold->holdId;
+        $processes = [];
+        for ($i = 0; $i < 10; $i++) {
+            $processes[] = new Process(['php', 'bin/console', 'app:hold:release', (string) $accountId, (string) $holdId, '--env=test']);
+        }
+
+        $outcomes = $this->runTogether($processes, 'hold');
+
+        self::assertSame(['Released' => 1, 'NotActive' => 9], [
+            'Released' => $outcomes['Released'] ?? 0,
+            'NotActive' => $outcomes['NotActive'] ?? 0,
+        ]);
+        $this->assertSpots($distanceId, 3);
+    }
+
     /**
      * Processes start one after another, so left alone they would mostly take turns.
-     * This locks the orders table against inserts (reads still work), waits until
-     * every process is stuck on its insert, then lets them all go at once.
+     * This locks a table against writes (reads still work), waits until
+     * every process is stuck on its first write to it, then lets them all go at once.
      *
      * @param list<Process> $processes
      *
      * @return array<string, int> printed outcome => how many processes printed it
      */
-    private function runTogether(array $processes): array
+    private function runTogether(array $processes, string $table = 'orders'): array
     {
         $this->db->beginTransaction();
         try {
-            $this->db->executeStatement('LOCK TABLE orders IN EXCLUSIVE MODE');
+            $this->db->executeStatement('LOCK TABLE '.$this->db->quoteSingleIdentifier($table).' IN EXCLUSIVE MODE');
             foreach ($processes as $process) {
                 $process->start();
             }
@@ -95,6 +120,12 @@ final class HoldConcurrencyTest extends DatabaseTestCase
         self::assertSame(\count($processes), $waiting, 'Not every process reached the gate. '.$errors);
 
         return array_count_values(array_map(fn (Process $p) => trim($p->getOutput()), $processes));
+    }
+
+    private function assertSpots(int $distanceId, int $expected): void
+    {
+        self::assertSame($expected, $this->db->fetchOne("SELECT count(*) FROM hold WHERE status = 'active'"));
+        self::assertSame($expected, $this->db->fetchOne('SELECT spots_taken FROM distance WHERE id = ?', [$distanceId]));
     }
 
     private function assertHeld(int $distanceId, int $expected): void

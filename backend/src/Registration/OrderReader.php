@@ -13,12 +13,12 @@ final class OrderReader
     /**
      * Null when there is no such order or it belongs to someone else (NFR-10).
      *
-     * @return array{id: int, status: string, priceCents: int, hold: array{distanceId: int, status: string, expiresAt: string}}|null
+     * @return array{id: int, status: string, priceCents: int, hold: array{holdId: int, distanceId: int, status: string, expiresAt: string}}|null
      */
     public function findForAccount(int $orderId, int $accountId): ?array
     {
         $row = $this->db->fetchAssociative(
-            'SELECT o.id, o.status, o.price_cents, h.distance_id, h.status AS hold_status, h.expires_at
+            'SELECT o.id, o.status, o.price_cents, h.id AS hold_id, h.distance_id, h.status AS hold_status, h.expires_at
              FROM orders o JOIN hold h ON h.order_id = o.id
              WHERE o.id = :id AND o.account_id = :account',
             ['id' => $orderId, 'account' => $accountId],
@@ -33,6 +33,7 @@ final class OrderReader
             'status' => $row['status'],
             'priceCents' => $row['price_cents'],
             'hold' => [
+                'holdId' => $row['hold_id'],
                 'distanceId' => $row['distance_id'],
                 'status' => $row['hold_status'],
                 'expiresAt' => (new \DateTimeImmutable($row['expires_at']))->setTimezone(new \DateTimeZone('UTC'))->format(\DATE_ATOM),

@@ -30,20 +30,22 @@ There are two kinds of user. An **organizer** creates events and manages the peo
 
 ## Registration flow
 
-A spot is taken when checkout starts, not when payment succeeds. A runner who pays within 10 minutes is sure to get in.
+A spot is taken when checkout starts, not when payment succeeds. A runner who pays within 10 minutes is sure to get in. A runner who changes their mind can release the hold, and the spot returns at once (RUN-9).
 
-*Diagram: Every successful payment ends in a confirmed spot or a refund (registration states · from hold to confirmed, cancelled or refunded)*
+*Diagram: Every successful payment ends in a confirmed spot or a refund (registration states · from hold to confirmed, cancelled, expired, released or refunded)*
 
 Held · 10-minute timer\
 Confirmed · spot taken, email sent\
 Cancelled · full refund\
 Expired · spot released\
+Released · spot returned\
 Spot left?\
 Refunded · no registration\
 payment fails, try again\
 payment succeeds\
 organizer cancels\
 time runs out\
+runner releases\
 paid too late\
 yes\
 no
@@ -78,6 +80,7 @@ Version 1 is complete when every Must works. A Should can slip without blocking 
 | RUN-6 | Receive a confirmation email | Must |
 | RUN-7 | View every registration they made and its status | Must |
 | RUN-8 | Refresh or reopen checkout during a hold and continue where they left off | Should |
+| RUN-9 | Release their own active hold; its spot is returned at once | Must |
 
 ### System rules
 
