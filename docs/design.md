@@ -69,6 +69,8 @@ These hold even if the application code has a bug.
 | --- | --- | --- |
 | Spots taken stay between 0 and capacity | Check constraint on `distance` | NFR-1 |
 | One active hold per account | Unique index on `hold`, active rows only | SYS-2 |
+| A hold belongs to the same account as its order | Foreign key from `hold` (order, account) to `orders` | SYS-2 |
+| Order prices are not negative | Check constraint on `orders` | RUN-5 |
 | One confirmed registration per participant per distance | Unique index on distance, normalized name and birth date, confirmed rows only | SYS-2 |
 | A request key is used once | Unique index on `payment` | NFR-2 |
 | One pending or paid payment per order | Unique index on `payment`, those rows only | NFR-2 |

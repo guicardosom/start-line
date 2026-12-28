@@ -76,12 +76,43 @@ final class SchemaRulesTest extends DatabaseTestCase
         $this->fixtures->account('Ana@Example.com');
     }
 
+    public function testHoldMustBelongToTheSameAccountAsItsOrder(): void
+    {
+        $buyerId = $this->fixtures->account('buyer@example.com');
+        $otherId = $this->fixtures->account('other@example.com');
+        $distanceId = $this->fixtures->distance($this->fixtures->event());
+        $orderId = $this->insertOrder($buyerId, 5000);
+
+        $this->expectException(DriverException::class);
+        $this->expectExceptionMessage('hold_account_matches_order');
+
+        $this->db->executeStatement(
+            "INSERT INTO hold (order_id, account_id, distance_id, status, expires_at) VALUES (?, ?, ?, 'active', now() + interval '10 minutes')",
+            [$orderId, $otherId, $distanceId],
+        );
+    }
+
+    public function testOrderPriceCannotBeNegative(): void
+    {
+        $accountId = $this->fixtures->account();
+
+        $this->expectException(DriverException::class);
+        $this->expectExceptionMessage('orders_price_not_negative');
+
+        $this->insertOrder($accountId, -1);
+    }
+
+    private function insertOrder(int $accountId, int $priceCents): int
+    {
+        return $this->db->fetchOne(
+            "INSERT INTO orders (account_id, price_cents, status, created_at) VALUES (?, ?, 'open', now()) RETURNING id",
+            [$accountId, $priceCents],
+        );
+    }
+
     private function insertHold(int $accountId, int $distanceId, string $status): void
     {
-        $orderId = $this->db->fetchOne(
-            "INSERT INTO orders (account_id, price_cents, status, created_at) VALUES (?, 5000, 'open', now()) RETURNING id",
-            [$accountId],
-        );
+        $orderId = $this->insertOrder($accountId, 5000);
 
         $this->db->executeStatement(
             "INSERT INTO hold (order_id, account_id, distance_id, status, expires_at) VALUES (?, ?, ?, ?, now() + interval '10 minutes')",
