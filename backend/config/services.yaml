@@ -7,6 +7,13 @@
 # Put parameters here that don't need to change on each machine where the app is deployed
 # https://symfony.com/doc/current/best_practices.html#use-parameters-for-application-configuration
 parameters:
+    app.session_options:
+        # 0 = no locking. The default holds a transaction open for the whole
+        # request, and our sessions only say who is signed in.
+        lock_mode: 0
+        # Signed out after 2 hours without a signed-in request (idle, not total).
+        # Without this, PHP's default of 24 minutes applies (session.gc_maxlifetime).
+        ttl: 7200
 
 services:
     # default configuration for services in *this* file
@@ -26,6 +33,16 @@ services:
     Symfony\Component\HttpFoundation\Session\Storage\Handler\PdoSessionHandler:
         arguments:
             - '%env(DATABASE_URL)%'
-            # 0 = no locking. The default holds a transaction open for the whole
-            # request, and our sessions only say who is signed in.
-            - { lock_mode: 0 }
+            - '%app.session_options%'
+
+when@test:
+    services:
+        # DATABASE_URL names the development database; the "_test" suffix is only
+        # added to Doctrine's connection. So tests hand the handler that one.
+        app.test_session_pdo:
+            class: PDO
+            factory: ['@doctrine.dbal.default_connection', 'getNativeConnection']
+
+        Symfony\Component\HttpFoundation\Session\Storage\Handler\PdoSessionHandler:
+            public: true
+            arguments: ['@app.test_session_pdo', '%app.session_options%']

@@ -176,6 +176,7 @@ Two other endpoints need careful answers:
 ## Security
 
 - Sign-in uses a session cookie that scripts can’t read, with sessions stored in PostgreSQL so several copies of the app can share them.
+- A session ends after 2 hours without a signed-in request. Each request that reads the signed-in user starts the 2 hours again; requests that don’t (such as the health check) leave it alone. There is no limit on total age. An expired session is rejected at once, though its row is only deleted later, by PHP’s occasional clean-up. Signing in gives the session a new ID, and changing the password signs the account out.
 - Every organizer query filters by the signed-in organizer, and every order query by the signed-in runner (NFR-10).
 - The payment stand-in uses made-up test tokens, so no card number ever reaches the app (NFR-11).
 
