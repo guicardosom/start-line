@@ -5,7 +5,9 @@ namespace App\Registration;
 use Doctrine\DBAL\Connection;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
+use Symfony\Component\Console\Attribute\Option;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Output\OutputInterface;
 
 /**
  * The background worker. Unlike a web request under PHP-FPM, which starts from a clean
@@ -29,8 +31,15 @@ final class WorkerCommand
     ) {
     }
 
-    public function __invoke(): int
-    {
+    public function __invoke(
+        OutputInterface $output,
+        #[Option(description: 'Run every job this many times without waiting, print memory use, then exit')]
+        int $rounds = 0,
+    ): int {
+        if ($rounds > 0) {
+            return $this->runRounds($rounds, $output);
+        }
+
         // Like CancellationToken: the handler only sets a flag, and the loop looks at
         // it between jobs, so a job is never cut off half way.
         pcntl_async_signals(true);
@@ -59,6 +68,24 @@ final class WorkerCommand
         }
 
         $this->logger->info('Worker stopped');
+
+        return Command::SUCCESS;
+    }
+
+    /**
+     * The loop above without its waiting, to check that a long-lived process doesn't grow.
+     */
+    private function runRounds(int $rounds, OutputInterface $output): int
+    {
+        for ($round = 1; $round <= $rounds; ++$round) {
+            $this->run('expire holds', $this->expireHolds(...));
+            $this->run('check the counter', $this->checkCounter(...));
+
+            if (0 === $round % 100) {
+                gc_collect_cycles(); // so only what is still referenced is counted
+                $output->writeln(sprintf('round %d memory %d', $round, memory_get_usage()));
+            }
+        }
 
         return Command::SUCCESS;
     }

@@ -122,6 +122,34 @@ final class WorkerTest extends DatabaseTestCase
     }
 
     /**
+     * The test environment isn't how the worker runs, so this starts it as compose
+     * does (dev, debug on), only pointed at the test database.
+     */
+    public function testWorkerMemoryStaysFlat(): void
+    {
+        $distanceId = $this->fixtures->distance($this->fixtures->event());
+        $holdId = $this->hold($distanceId, 'a@example.com');
+        $this->overdue($holdId, 1);
+        $testUrl = preg_replace('~/app(?=\?|$)~', '/app_test', $_SERVER['DATABASE_URL']);
+        $worker = new Process(['php', 'bin/console', 'app:worker', '--rounds=600'], env: [
+            'APP_ENV' => 'dev',
+            'APP_DEBUG' => '1',
+            'DATABASE_URL' => $testUrl,
+            // Without this, the child's .env files would replace the values above.
+            'SYMFONY_DOTENV_VARS' => false,
+        ]);
+
+        $worker->mustRun();
+
+        // Proof that it worked on the test database and not the development one.
+        self::assertSame('expired', $this->holdStatus($holdId));
+        preg_match_all('~round (\d+) memory (\d+)~', $worker->getOutput(), $matches);
+        $memory = array_combine($matches[1], array_map(intval(...), $matches[2]));
+        // The first rounds still load classes, so the comparison starts at 100.
+        self::assertLessThan(256 * 1024, $memory[600] - $memory[100], $worker->getOutput());
+    }
+
+    /**
      * The release got there first: the expiry that follows must change nothing.
      */
     public function testExpiryAfterReleaseReturnsNothing(): void
