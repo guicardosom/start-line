@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # "make loadtest": switch to the load test stack, prepare known data, run the
-# rush while sampling the database and the CPU, check the counter, and put the
+# rush while sampling the database, CPU and memory, check the counter, and put the
 # normal stack back, also when something fails.
 # Everything a run produces goes to loadtest/out/<run>/.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 export RUNNERS="${RUNNERS:-5000}" SPOTS="${SPOTS:-500}" ARRIVAL_SECONDS="${ARRIVAL_SECONDS:-60}"
-# What the load test config sets (compose.loadtest.yaml, fpm-loadtest.conf); checked below.
-EXPECTED_WORKERS=60
-EXPECTED_MAX_CONNECTIONS=150
+# PHP-FPM workers and max_connections for this run; compose.loadtest.yaml and
+# fpm-loadtest.conf read them, and they are checked below. The normal stack has
+# 20 and 100.
+export LOADTEST_WORKERS="${WORKERS:-60}" LOADTEST_MAX_CONNECTIONS="${MAX_CONNECTIONS:-150}"
 
-OUT="loadtest/out/$(date +%Y%m%d-%H%M%S)-runners$RUNNERS-seconds$ARRIVAL_SECONDS"
+OUT="loadtest/out/$(date +%Y%m%d-%H%M%S)-runners$RUNNERS-seconds$ARRIVAL_SECONDS-workers$LOADTEST_WORKERS"
 mkdir -p "$OUT"
 
 compose() { docker compose -f compose.yaml -f compose.loadtest.yaml "$@"; }
@@ -19,11 +20,12 @@ sql() { compose exec -T db psql -U app -d app_loadtest -Atq -v ON_ERROR_STOP=1 -
 console() { compose exec -T app php bin/console "$@"; }
 
 sampler=''
-cpu_sampler=''
+resource_sampler=''
+SAMPLER_CONTAINER=start-line-loadtest-sampler
 restore() {
   status=$?
   trap - EXIT
-  if [ -n "$cpu_sampler" ]; then kill "$cpu_sampler" 2> /dev/null || true; fi
+  if [ -n "$resource_sampler" ]; then docker rm -f "$SAMPLER_CONTAINER" > /dev/null 2>&1 || true; fi
   if [ -n "$sampler" ]; then bash loadtest/lock-waits.sh stop || true; fi
   echo "--- Restoring the normal stack"
   if ! docker compose up -d --wait; then
@@ -33,18 +35,6 @@ restore() {
   exit "$status"
 }
 trap restore EXIT
-
-# CPU of each container (100% = one processor) and of the whole machine.
-sample_cpu() {
-  while true; do
-    read -r _ user nice system idle iowait irq softirq steal _ < /proc/stat
-    total1=$((user + nice + system + idle + iowait + irq + softirq + steal)) idle1=$((idle + iowait))
-    containers=$(docker stats --no-stream --format '{{.Name}}={{.CPUPerc}}' | grep '^start-line' | tr '\n' ' ')
-    read -r _ user nice system idle iowait irq softirq steal _ < /proc/stat
-    total2=$((user + nice + system + idle + iowait + irq + softirq + steal)) idle2=$((idle + iowait))
-    echo "$(date +%T) machine=$((100 - 100 * (idle2 - idle1) / (total2 - total1)))% $containers"
-  done
-}
 
 echo "--- Switching to the load test stack"
 compose stop worker
@@ -69,8 +59,8 @@ max_connections=$(sql 'SHOW max_connections')
   echo "app database:    $(console dbal:run-sql 'SELECT current_database() AS db' | grep _ | tr -d ' ')"
   echo "worker database: $(compose exec -T worker php bin/console dbal:run-sql 'SELECT current_database() AS db' | grep _ | tr -d ' ')"
 } | tee "$OUT/settings.txt"
-if [ "$workers" != "$EXPECTED_WORKERS" ] || [ "$max_connections" != "$EXPECTED_MAX_CONNECTIONS" ]; then
-  echo "Expected $EXPECTED_WORKERS workers and max_connections=$EXPECTED_MAX_CONNECTIONS." >&2
+if [ "$workers" != "$LOADTEST_WORKERS" ] || [ "$max_connections" != "$LOADTEST_MAX_CONNECTIONS" ]; then
+  echo "Expected $LOADTEST_WORKERS workers and max_connections=$LOADTEST_MAX_CONNECTIONS." >&2
   exit 1
 fi
 
@@ -84,8 +74,18 @@ until [ -s "$OUT/lock-waits.txt" ]; do
   kill -0 "$sampler" || { echo "The lock sampler did not start." >&2; exit 1; }
   sleep 0.2
 done
-sample_cpu > "$OUT/cpu.txt" &
-cpu_sampler=$!
+# CPU and memory, read from the cgroup files by a container that sees them all.
+containers=()
+for service in app db nginx worker; do
+  containers+=("$service=$(compose ps -q --no-trunc "$service")")
+done
+docker run --rm -i --name "$SAMPLER_CONTAINER" --cgroupns=host --network none \
+  --entrypoint bash postgres:18 -s -- "${containers[@]}" < loadtest/sample.sh > "$OUT/resources.txt" &
+resource_sampler=$!
+until [ -s "$OUT/resources.txt" ]; do
+  kill -0 "$resource_sampler" || { echo "The resource sampler did not start." >&2; exit 1; }
+  sleep 0.2
+done
 
 echo "--- Rush: $RUNNERS runners in $ARRIVAL_SECONDS s for $SPOTS spots"
 started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -96,10 +96,11 @@ compose run --rm -e RUNNERS -e SPOTS -e ARRIVAL_SECONDS k6 run --quiet \
 # A sampler that died during the rush would give a peak that is too low.
 sampler_alive=yes
 kill -0 "$sampler" 2> /dev/null || sampler_alive=no
-cpu_sampler_alive=yes
-kill -0 "$cpu_sampler" 2> /dev/null || cpu_sampler_alive=no
-kill "$cpu_sampler" 2> /dev/null || true
-cpu_sampler=''
+resource_sampler_alive=yes
+kill -0 "$resource_sampler" 2> /dev/null || resource_sampler_alive=no
+docker rm -f "$SAMPLER_CONTAINER" > /dev/null 2>&1 || true
+wait "$resource_sampler" 2> /dev/null || true
+resource_sampler=''
 bash loadtest/lock-waits.sh stop
 wait "$sampler" 2> /dev/null || true
 sampler=''
@@ -122,7 +123,7 @@ compose logs --no-log-prefix --since "$started" app > "$OUT/app.log" 2>&1
   awk -F'|' '$2 ~ /^[0-9]+$/ { n++; if ($2 > locks) locks = $2; if ($3 > conns) conns = $3 }
     END { printf "peak connections: %d\npeak lock waits: %d\nsamples: %d\n", conns, locks, n }' "$OUT/lock-waits.txt"
   echo "sampler running until the end: $sampler_alive"
-  echo "CPU sampler running until the end: $cpu_sampler_alive"
+  echo "resource sampler running until the end: $resource_sampler_alive"
   # Includes the few connections of this script and of the worker.
   echo "database connections opened during the rush: $(($(sql "$sessions_query") - sessions_before))"
   echo "time spent running statements: $(sql "SELECT round(sum(total_exec_time)) FROM pg_stat_statements
@@ -135,9 +136,20 @@ compose logs --no-log-prefix --since "$started" app > "$OUT/app.log" 2>&1
               || ' orders=' || (SELECT count(*) FROM orders)"
 } | tee "$OUT/summary.txt"
 
+# rush.js logs when the rush starts and ends, so that CPU is not mixed up with
+# k6 creating its virtual users.
+rush_start=$(sed -n 's/.*rush-start \([0-9]*\).*/\1/p' "$OUT/k6.txt" | head -1)
+rush_end=$(sed -n 's/.*rush-end \([0-9]*\).*/\1/p' "$OUT/k6.txt" | head -1)
+{
+  echo "rush: $(((rush_end - rush_start) / 1000)) s"
+  awk -v start="$((rush_start / 1000))" -v end="$((rush_end / 1000 + 1))" \
+    -f loadtest/sample-summary.awk "$OUT/resources.txt"
+  grep -E '^ +(iterations|dropped_iterations|vus|vus_max|http_reqs)\.' "$OUT/k6.txt"
+} | tee "$OUT/resources-summary.txt"
+
 check_status=0
 console app:counter:check | tee "$OUT/counter-check.txt" || check_status=$?
 echo "counter check exit code: $check_status, k6 exit code: $k6_status" | tee -a "$OUT/summary.txt"
 echo "Results are in $OUT"
 
-[ "$k6_status" = 0 ] && [ "$check_status" = 0 ] && [ "$sampler_alive" = yes ] && [ "$cpu_sampler_alive" = yes ]
+[ "$k6_status" = 0 ] && [ "$check_status" = 0 ] && [ "$sampler_alive" = yes ] && [ "$resource_sampler_alive" = yes ]

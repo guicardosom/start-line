@@ -32,7 +32,9 @@ export const options = {
       rate: RUNNERS,
       timeUnit: `${ARRIVAL_SECONDS}s`,
       duration: `${ARRIVAL_SECONDS}s`,
-      preAllocatedVUs: 500,
+      // All of them exist before the rush: k6 can't create them fast enough
+      // during a short one, and would leave runners out.
+      preAllocatedVUs: 5000,
       maxVUs: 5000,
     },
   },
@@ -46,6 +48,15 @@ export const options = {
     dropped_iterations: ['count==0'],
   },
 };
+
+// Both run once, around the rush; run.sh uses the times.
+export function setup() {
+  console.log(`rush-start ${Date.now()}`);
+}
+
+export function teardown() {
+  console.log(`rush-end ${Date.now()}`);
+}
 
 export default function () {
   // The modulo: k6 can start one iteration more than RUNNERS.
