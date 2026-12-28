@@ -7,6 +7,7 @@ use App\Tests\Support\DatabaseTestCase;
 use Monolog\Formatter\JsonFormatter;
 use Monolog\Handler\TestHandler;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\BrowserKit\Cookie as BrowserCookie;
 use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\KernelEvents;
@@ -86,6 +87,32 @@ final class AccountApiTest extends DatabaseTestCase
         self::assertInstanceOf(AccountUser::class, $user);
         self::assertSame((int) $this->db->fetchOne('SELECT id FROM account'), $user->id);
         self::assertSame(['ROLE_ORGANIZER'], $user->getRoles());
+    }
+
+    // Session fixation: an attacker gives the victim a session id they know, and
+    // waits for them to sign in. That id must not become a signed-in one.
+    public function testSignInGivesTheSessionANewId(): void
+    {
+        $this->createAccount();
+        $name = static::getContainer()->get('session.factory')->createSession()->getName();
+        $this->client->getCookieJar()->set(new BrowserCookie($name, 'planted-by-an-attacker'));
+
+        $this->signIn();
+
+        self::assertResponseStatusCodeSame(204);
+        self::assertNotSame('planted-by-an-attacker', $this->client->getCookieJar()->get($name)->getValue());
+    }
+
+    public function testChangingThePasswordSignsOut(): void
+    {
+        $this->createAccount();
+        $this->signIn();
+        self::assertNotNull($this->userOfNextRequest());
+
+        // There is no endpoint for this yet, so the row is changed directly.
+        $this->db->executeStatement('UPDATE account SET password_hash = ?', ['a-different-hash']);
+
+        self::assertNull($this->userOfNextRequest());
     }
 
     public function testSignsInIgnoringEmailCase(): void
