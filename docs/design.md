@@ -177,7 +177,7 @@ Some endpoints need careful answers:
 `POST /holds` checks in this order, and the first match answers:
 
 1. The distance doesn’t exist or is a draft: `not_found`.
-2. The account’s overdue hold, if any, is expired now, in its own transaction, without waiting for the worker. An overdue hold is never returned.
+2. The account’s overdue hold, if any, is expired now, in its own transaction, without waiting for the worker. A hold that is overdue at this step is expired, not returned. One that runs out in the few milliseconds after it can still be returned, with an `expiresAt` already past; no spot is oversold.
 3. The account holds **this** distance: the existing hold (200), **even if registration has closed**. A retry gets the same answer as the request it repeats (SYS-5).
 4. Outside `opens_at <= now < closes_at`: `registration_closed`.
 5. The account holds **another** distance: `hold_exists`. The hold is not moved or changed, and no spot is taken on the other distance.

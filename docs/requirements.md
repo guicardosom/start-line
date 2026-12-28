@@ -152,6 +152,7 @@ Version 1 passes when all seven scenarios give the expected result.
 | Waiting room | Adds a queue and admission control before there is evidence they are needed | Load tests miss NFR-5 or NFR-6 after simpler fixes |
 | Group checkout | Needs several holds and partial refunds in one order | Version 1 passes its acceptance tests |
 | Registration transfer | Adds identity and waiver rules without testing the rush | Version 1 passes its acceptance tests |
+| Switch distance | Move to another distance while keeping the current hold until the new one succeeds. It needs two holds at once, against SYS-2 | Version 1 passes its acceptance tests |
 | Waitlist | When expired holds free spots, offer them to people who were turned away, in order. It needs a queue, offers that expire and emails | Version 1 passes its acceptance tests |
 | Refund policies | Only organizers can cancel in version 1, so a full refund is a fair default | Runners can cancel for themselves |
 | Results and timing | A separate problem: bulk uploads and heavy reading | Registration is stable |
