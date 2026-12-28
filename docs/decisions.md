@@ -4,7 +4,7 @@ Dec 27, 2026 · @Gui
 
 ## Summary
 
-Thirteen decisions shape version 1, and all of them are accepted. The [requirements](https://claude.ai/artifact/3sGQsMUeRL7cHSkNRWX6Wn) say what the system must do, and the [design document](https://claude.ai/artifact/HUhXGSVrKe728Q8JJh1sqL) shows how these decisions fit together.
+Fourteen decisions shape version 1, and all of them are accepted. The [requirements](https://claude.ai/artifact/3sGQsMUeRL7cHSkNRWX6Wn) say what the system must do, and the [design document](https://claude.ai/artifact/HUhXGSVrKe728Q8JJh1sqL) shows how these decisions fit together.
 
 | ID | Decision | Status | Date |
 | --- | --- | --- | --- |
@@ -21,6 +21,7 @@ Thirteen decisions shape version 1, and all of them are accepted. The [requireme
 | D-11 | Always refund cancellations in full | Accepted | Dec 27, 2026 |
 | D-12 | Leave the waiting room for a later version | Accepted | Dec 27, 2026 |
 | D-13 | Start without a cache | Accepted | Dec 27, 2026 |
+| D-14 | Use Doctrine DBAL and Migrations, not the ORM | Accepted | Dec 27, 2026 |
 
 ## Architecture and stack
 
@@ -104,6 +105,18 @@ Building the same features as Go microservices was estimated at 1.5 to 2.5 times
 **Cost:** every page view reaches the database during a rush.
 
 **Revisit when:** browse requests dominate database time. Whether a spot is available, and the status of payments and orders, must never come from a cache.
+
+### D-14: Use Doctrine DBAL and Migrations, not the ORM
+
+**Decision:** write SQL by hand through Doctrine DBAL, and change the schema with Doctrine Migrations. No Doctrine ORM.
+
+**Alternatives:** Doctrine ORM, which maps tables to objects and generates most queries and migrations.
+
+**Why:** reserving a spot depends on the exact SQL and the order of statements in a transaction. Hand-written queries are also easy to see and examine during load tests, and writing them is better practice for a system design interview.
+
+**Cost:** rows are mapped to objects by hand, and migrations are written by hand.
+
+**Revisit when:** building the organizer tools (plan 3), where creating and editing records may make the ORM worth it.
 
 ## Registration and payment
 
@@ -214,7 +227,7 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 Record a decision when changing it later would be expensive, or when someone could reasonably ask “why did you do it that way?” Add a row to the summary, then copy this template:
 
 ```
-D-14: The decision, as a short instruction
+D-15: The decision, as a short instruction
 
 Decision: what we will do.
 Alternatives: what else we considered.
