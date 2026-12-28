@@ -164,6 +164,8 @@ The React app talks to a JSON API. Paths are a first draft.
 | `GET /organizer/events/{id}/participants` | Organizer | Search participants, or export them as CSV |
 | `POST /organizer/registrations/{id}/cancel` | Organizer | Cancel and refund |
 
+Errors are JSON, `{"error": "<code>"}`: 404 `not_found`, 405 `method_not_allowed`, 422 `invalid_request` (including a body that can’t be read) and 500 `internal_error`, which hides the details and logs them.
+
 Two endpoints need careful answers:
 
 - **`POST /holds`** returns 201 with the new hold, or 409 with a reason: `sold_out`, `registration_closed` or `hold_exists`. Repeating it for the same distance returns the existing hold.

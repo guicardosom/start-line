@@ -1,0 +1,102 @@
+<?php
+
+namespace App\Events;
+
+use Doctrine\DBAL\Connection;
+
+/**
+ * Reads published events. Drafts are treated as if they didn't exist.
+ */
+final class EventCatalog
+{
+    public function __construct(private readonly Connection $db)
+    {
+    }
+
+    /**
+     * @return list<EventSummary> soonest first
+     */
+    public function listPublished(): array
+    {
+        $rows = $this->db->fetchAllAssociative(
+            'SELECT id, name, location, event_date, time_zone, opens_at, closes_at
+             FROM event WHERE status = :status ORDER BY event_date, id',
+            ['status' => 'published'],
+        );
+
+        return array_map(fn (array $row) => new EventSummary(
+            $row['id'],
+            $row['name'],
+            $row['location'],
+            $row['event_date'],
+            $row['time_zone'],
+            $this->utc($row['opens_at'])->format(\DATE_ATOM),
+            $this->utc($row['closes_at'])->format(\DATE_ATOM),
+        ), $rows);
+    }
+
+    public function findPublished(int $eventId): ?EventDetails
+    {
+        $row = $this->db->fetchAssociative(
+            'SELECT id, name, location, event_date, time_zone, opens_at, closes_at, description
+             FROM event WHERE id = :id AND status = :status',
+            ['id' => $eventId, 'status' => 'published'],
+        );
+
+        // fetchAssociative() returns false, not null, when there is no row.
+        if (false === $row) {
+            return null;
+        }
+
+        $distances = $this->db->fetchAllAssociative(
+            'SELECT id, name, price_cents AS "priceCents", capacity, capacity - spots_taken AS "spotsLeft"
+             FROM distance WHERE event_id = :id ORDER BY id',
+            ['id' => $eventId],
+        );
+
+        return new EventDetails(
+            $row['id'],
+            $row['name'],
+            $row['location'],
+            $row['event_date'],
+            $row['time_zone'],
+            $this->utc($row['opens_at'])->format(\DATE_ATOM),
+            $this->utc($row['closes_at'])->format(\DATE_ATOM),
+            $row['description'],
+            $distances,
+        );
+    }
+
+    /**
+     * Null when the distance doesn't exist or its event is a draft.
+     */
+    public function distanceForHold(int $distanceId): ?DistanceForHold
+    {
+        $row = $this->db->fetchAssociative(
+            'SELECT d.id, d.price_cents, e.opens_at, e.closes_at
+             FROM distance d JOIN event e ON e.id = d.event_id
+             WHERE d.id = :id AND e.status = :status',
+            ['id' => $distanceId, 'status' => 'published'],
+        );
+
+        if (false === $row) {
+            return null;
+        }
+
+        return new DistanceForHold(
+            $row['id'],
+            $row['price_cents'],
+            $this->utc($row['opens_at']),
+            $this->utc($row['closes_at']),
+        );
+    }
+
+    /**
+     * DBAL returns a timestamptz as a string in the session's time zone, such as
+     * "2027-01-01 23:00:00+09". This reads the offset and converts to UTC.
+     */
+    private function utc(string $timestamp): \DateTimeImmutable
+    {
+        return (new \DateTimeImmutable($timestamp))->setTimezone(new \DateTimeZone('UTC'));
+    }
+}
