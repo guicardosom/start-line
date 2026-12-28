@@ -1,0 +1,13 @@
+# DBAL only: we write SQL ourselves, there is no ORM.
+doctrine:
+    dbal:
+        url: '%env(resolve:DATABASE_URL)%'
+        # Off so SQL parameters (emails, names) never reach the logs.
+        logging: false
+
+when@test:
+    doctrine:
+        dbal:
+            # Tests use the app_test database.
+            # "TEST_TOKEN" is typically set by ParaTest
+            dbname_suffix: '_test%env(default::TEST_TOKEN)%'
