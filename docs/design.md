@@ -185,7 +185,6 @@ Some endpoints need careful answers:
 
 So for another distance, `registration_closed` wins over `hold_exists`, and `hold_exists` wins over `sold_out`. If two requests from one account race, the unique index rejects the second one’s hold; it rolls back and answers as in steps 3 to 5. If the hold that blocked it is already gone, it tries once more, and answers `hold_exists` if that happens twice.
 
-
 ## Security
 
 - Sign-in uses a session cookie that scripts can’t read, with sessions stored in PostgreSQL so several copies of the app can share them.
