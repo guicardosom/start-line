@@ -210,6 +210,8 @@ k6 simulates the rush on the same computer: 5,000 signed-in runners compete for 
 | Too many database connections | Connection errors | Limit PHP workers or add a connection pooler |
 | The counter drifts from the real rows | The counter check logs a difference | Fix the cause, then correct the counter |
 | The event page is read far more than it changes | Browse requests dominate database time | Cache it for a few seconds; the counter still decides who gets a spot |
+| Response time hints whether an email has an account: an unknown email is answered faster than a wrong password | Timing many sign-ins separates the two | Check a dummy password hash when the email is unknown. Handle later |
+| nginx answers request bodies over 1 MB itself, with HTML instead of the JSON error format | 413 responses in the nginx log | Give nginx a JSON error page for 413. Handle later |
 
 ## Diagrams in text form
 
