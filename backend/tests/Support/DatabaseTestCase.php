@@ -26,6 +26,12 @@ abstract class DatabaseTestCase extends WebTestCase
 
     private function truncateAllTables(): void
     {
+        // Never wipe the development data, whatever the config says.
+        $database = $this->db->fetchOne('SELECT current_database()');
+        if (!str_ends_with($database, '_test')) {
+            throw new \LogicException(sprintf('Refusing to truncate "%s": not a test database.', $database));
+        }
+
         $tables = $this->db->fetchFirstColumn(
             "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> ?",
             ['doctrine_migration_versions'],
