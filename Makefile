@@ -17,6 +17,7 @@ up: backend/.env.local
 .PHONY: backend/.env.local
 backend/.env.local:
 	@grep -qs '^APP_SECRET=.' $@ || { \
+		{ [ -z "$$(tail -c1 $@ 2>/dev/null)" ] || echo >> $@; } && \
 		echo "APP_SECRET=$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')" >> $@ && \
 		echo "Generated APP_SECRET in $@"; }
 

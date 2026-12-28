@@ -177,7 +177,7 @@ Two other endpoints need careful answers:
 
 - Sign-in uses a session cookie that scripts can’t read, with sessions stored in PostgreSQL so several copies of the app can share them.
 - A session ends after 2 hours without a signed-in request. Each request that reads the signed-in user starts the 2 hours again; requests that don’t (such as the health check) leave it alone. There is no limit on total age. An expired session is rejected at once, though its row is only deleted later, by PHP’s occasional clean-up. Signing in gives the session a new ID, and changing the password signs the account out.
-- Sign-in attempts are limited with Symfony’s `login_throttling` (NFR-16, D-15). Each attempt is counted before the password is checked and, if it succeeds, given back; success also clears the count for that email and address. A lock per counter keeps parallel attempts from overwriting each other. The counters are keyed by a hash made with `APP_SECRET`, so no email or address is stored.
+- Sign-in attempts are limited with Symfony’s `login_throttling` (NFR-16, D-15). Each attempt is counted before the password is checked and, if it succeeds, given back; success also clears the count for that email and address. So sign-ins still in progress count: more than 5 at once for one account, or more than 25 minus the attempts already counted for one address, are refused. Attempts refused by the email limit also count against the address. The windows are a fixed minute, so up to twice a limit can pass around an edge. A lock per counter keeps parallel attempts from overwriting each other. The counters are keyed by a hash made with `APP_SECRET`, so no email or address is stored.
 - Every organizer query filters by the signed-in organizer, and every order query by the signed-in runner (NFR-10).
 - The payment stand-in uses made-up test tokens, so no card number ever reaches the app (NFR-11).
 
@@ -193,7 +193,7 @@ Each request gets an ID that appears in every log line it causes, including the 
 
 ## Load testing
 
-k6 simulates the rush on the same computer: 5,000 signed-in runners compete for 500 spots within 60 seconds. Accounts are signed in beforehand, because hashing thousands of passwords would hide the behaviour being measured.
+k6 simulates the rush on the same computer: 5,000 signed-in runners compete for 500 spots within 60 seconds. Accounts are signed in beforehand, because hashing thousands of passwords would hide the behaviour being measured. Signing them in must keep at most 25 sign-ins in progress at once from one address, fewer if some have just failed, or the sign-in limit refuses the extra ones (NFR-16). The limit is to be revisited before the load test.
 
 1. Run the rush against the first version and record latency, errors and lock waits.
 2. Check the counter against the real rows after every run (NFR-1).
@@ -207,7 +207,7 @@ k6 simulates the rush on the same computer: 5,000 signed-in runners compete for 
 | --- | --- | --- |
 | Runners queue for the counter row | Lock waits grow during the rush | One row per spot, or a waiting room |
 | Slow payments use up all PHP workers | Hold requests slow down while the database is idle | Move payment calls to the worker |
-| Too many database connections | Connection errors | Limit PHP workers or add a connection pooler |
+| Too many database connections | Connection errors | Limit PHP workers or add a connection pooler. Not in transaction mode (such as PgBouncer’s) while the sign-in limiter uses `pg_advisory_lock`: the lock belongs to the database session, so it can be left held and hang sign-ins (D-15) |
 | The counter drifts from the real rows | The counter check logs a difference | Fix the cause, then correct the counter |
 | The event page is read far more than it changes | Browse requests dominate database time | Cache it for a few seconds; the counter still decides who gets a spot |
 | Response time hints whether an email has an account: an unknown email is answered faster than a wrong password | Timing many sign-ins separates the two | Check a dummy password hash when the email is unknown. Handle later |
