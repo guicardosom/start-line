@@ -3,7 +3,13 @@ framework:
     secret: '%env(APP_SECRET)%'
 
     # Note that the session will be started ONLY if you read or write from it.
-    session: true
+    session:
+        # Sessions live in PostgreSQL (D-4). The handler is set up in services.yaml.
+        handler_id: Symfony\Component\HttpFoundation\Session\Storage\Handler\PdoSessionHandler
+        cookie_httponly: true
+        cookie_samesite: lax
+        # Adds "Secure" when the request came over HTTPS; locally it is plain HTTP.
+        cookie_secure: auto
 
     #esi: true
     #fragments: true

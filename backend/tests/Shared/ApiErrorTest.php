@@ -56,7 +56,7 @@ final class ApiErrorTest extends DatabaseTestCase
         $this->client->request('GET', '/health');
 
         // Nobody is signed in, so Symfony's firewall answers 401.
-        self::assertResponseStatusCodeSame(401);
+        $this->assertError(401, 'not_signed_in');
     }
 
     private function throwDuringRequest(\Throwable $exception): void

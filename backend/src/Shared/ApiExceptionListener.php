@@ -23,7 +23,8 @@ final class ApiExceptionListener
     {
         $exception = $event->getThrowable();
 
-        // Symfony's security decides between 401 and 403.
+        // Symfony's security decides between 401 and 403, then throws an HTTP
+        // exception with that status, which is handled below.
         if ($exception instanceof AuthenticationException || $exception instanceof AccessDeniedException) {
             return;
         }
@@ -36,21 +37,23 @@ final class ApiExceptionListener
         }
 
         $code = match (true) {
+            401 === $status => 'not_signed_in',
+            403 === $status => 'forbidden',
             404 === $status => 'not_found',
             405 === $status => 'method_not_allowed',
-            400 === $status, 422 === $status => 'invalid_request',
+            400 === $status, 415 === $status, 422 === $status => 'invalid_request',
             $status >= 500 => 'internal_error',
             default => null,
         };
 
-        // Other statuses, such as 401 and 403, keep Symfony's handling.
+        // Other statuses keep Symfony's handling.
         if (null === $code) {
             return;
         }
 
         $event->setResponse(new JsonResponse(
             ['error' => $code],
-            400 === $status ? 422 : $status,
+            400 === $status || 415 === $status ? 422 : $status,
             // For example, the Allow header of a 405.
             $headers,
         ));
