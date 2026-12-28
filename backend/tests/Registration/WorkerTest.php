@@ -92,6 +92,7 @@ final class WorkerTest extends DatabaseTestCase
         $broken = $this->fixtures->distance($eventId);
         $healthy = $this->fixtures->distance($eventId);
         $this->overdueHolds($broken, 5); // all with the same expiry time
+        self::assertSame(1, $this->db->fetchOne('SELECT count(DISTINCT expires_at) FROM hold'));
         $this->db->executeStatement('UPDATE distance SET spots_taken = 0 WHERE id = ?', [$broken]);
         $newer = $this->hold($healthy, 'a@example.com');
         $this->overdue($newer, 0);
@@ -167,7 +168,9 @@ final class WorkerTest extends DatabaseTestCase
         }
 
         self::assertSame(1, $db->transactions);
-        self::assertSame([], $log->getRecords());
+        // Only the hold it was on, with what went wrong there.
+        self::assertCount(1, $log->getRecords());
+        self::assertSame('connection lost', $log->getRecords()[0]->context['exception']->getMessage());
     }
 
     public function testAJobThatThrowsDoesNotStopTheOtherJobsOrTheNextRound(): void
@@ -220,7 +223,9 @@ final class WorkerTest extends DatabaseTestCase
     }
 
     /**
-     * Killed while a job is using it: that job fails, the next round doesn't.
+     * Killed while a job is using it: that job fails, the next round doesn't. This
+     * exercises DBAL's own recovery (it drops a connection it sees is lost), not our
+     * code: it passes without the close() after each job.
      */
     public function testTheNextRoundSucceedsAfterTheConnectionIsKilledDuringAJob(): void
     {
@@ -427,7 +432,8 @@ final class WorkerTest extends DatabaseTestCase
 
     /**
      * Many overdue holds in one statement, each with its own account, since an
-     * account can have only one active hold.
+     * account can have only one active hold. now() is fixed for a statement, so one
+     * call's holds expire at the same instant and a later call's after them.
      */
     private function overdueHolds(int $distanceId, int $count, string $age = '1 minute', int $first = 1): void
     {
@@ -443,7 +449,7 @@ final class WorkerTest extends DatabaseTestCase
                 RETURNING id, account_id
             )
             INSERT INTO hold (order_id, account_id, distance_id, status, expires_at)
-            SELECT id, account_id, :distance, 'active', clock_timestamp() - CAST(:age AS interval) FROM o",
+            SELECT id, account_id, :distance, 'active', now() - CAST(:age AS interval) FROM o",
             ['distance' => $distanceId, 'first' => $first, 'last' => $first + $count - 1, 'age' => $age],
         );
         $this->db->executeStatement('UPDATE distance SET spots_taken = spots_taken + ? WHERE id = ?', [$count, $distanceId]);

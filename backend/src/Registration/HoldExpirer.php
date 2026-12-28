@@ -83,10 +83,10 @@ final class HoldExpirer
                         ++$expired;
                     }
                 } catch (\Throwable $e) {
-                    // If the database is gone, every other hold would fail too. This
-                    // then throws, which ends the call with one error instead of many.
-                    $this->db->fetchOne('SELECT 1');
                     $this->logger->error('Could not expire a hold', ['hold_id' => $afterId, 'exception' => $e]);
+                    // If the database is gone, every other hold would fail too. This
+                    // then throws, which ends the call instead of logging them all.
+                    $this->db->fetchOne('SELECT 1');
                 }
             }
         } while (\count($holds) === $batchSize);

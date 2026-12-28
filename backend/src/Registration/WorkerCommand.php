@@ -97,8 +97,9 @@ final class WorkerCommand
         } catch (\Throwable $e) {
             $this->logger->error('Worker job failed', ['job' => $job, 'exception' => $e]);
         } finally {
-            // DBAL doesn't notice a dead connection or replace it. Closing after each job
-            // means the next one connects afresh, so a database restart needs no handling.
+            // DBAL only notices a dead connection when a query on it fails, then reconnects
+            // for the next one. Closing after each job means that a connection which died
+            // between jobs costs no failed job first.
             $this->db->close();
         }
     }
