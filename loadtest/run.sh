@@ -130,9 +130,9 @@ compose logs --no-log-prefix --since "$started" app > "$OUT/app.log" 2>&1
     WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) AND query NOT LIKE '%pg_stat%'") ms"
   echo "nginx errors: $(grep -c '\[error\]' "$OUT/nginx.log" || true)"
   echo "app errors: $(grep -cE '"level_name":"(ERROR|CRITICAL)"' "$OUT/app.log" || true)"
-  sql "SELECT 'spots_taken=' || (SELECT sum(spots_taken) FROM distance)
-              || ' active_holds=' || (SELECT count(*) FROM hold WHERE status = 'active')
-              || ' holds=' || (SELECT count(*) FROM hold)
+  sql "SELECT 'spots_taken=' || (SELECT sum(spots_taken) FROM distances)
+              || ' active_holds=' || (SELECT count(*) FROM holds WHERE status = 'active')
+              || ' holds=' || (SELECT count(*) FROM holds)
               || ' orders=' || (SELECT count(*) FROM orders)"
 } | tee "$OUT/summary.txt"
 

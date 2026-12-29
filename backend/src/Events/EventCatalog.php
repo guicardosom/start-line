@@ -20,7 +20,7 @@ final class EventCatalog
     {
         $rows = $this->db->fetchAllAssociative(
             'SELECT id, name, location, event_date, time_zone, opens_at, closes_at
-             FROM event WHERE status = :status ORDER BY event_date, id',
+             FROM events WHERE status = :status ORDER BY event_date, id',
             ['status' => 'published'],
         );
 
@@ -39,7 +39,7 @@ final class EventCatalog
     {
         $row = $this->db->fetchAssociative(
             'SELECT id, name, location, event_date, time_zone, opens_at, closes_at, description
-             FROM event WHERE id = :id AND status = :status',
+             FROM events WHERE id = :id AND status = :status',
             ['id' => $eventId, 'status' => 'published'],
         );
 
@@ -50,7 +50,7 @@ final class EventCatalog
 
         $distances = $this->db->fetchAllAssociative(
             'SELECT id, name, price_cents AS "priceCents", capacity, capacity - spots_taken AS "spotsLeft"
-             FROM distance WHERE event_id = :id ORDER BY id',
+             FROM distances WHERE event_id = :id ORDER BY id',
             ['id' => $eventId],
         );
 
@@ -74,7 +74,7 @@ final class EventCatalog
     {
         $row = $this->db->fetchAssociative(
             'SELECT d.id, d.price_cents, e.opens_at, e.closes_at
-             FROM distance d JOIN event e ON e.id = d.event_id
+             FROM distances d JOIN events e ON e.id = d.event_id
              WHERE d.id = :id AND e.status = :status',
             ['id' => $distanceId, 'status' => 'published'],
         );

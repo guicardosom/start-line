@@ -19,7 +19,7 @@ final class OrderReader
     {
         $row = $this->db->fetchAssociative(
             'SELECT o.id, o.status, o.price_cents, h.id AS hold_id, h.distance_id, h.status AS hold_status, h.expires_at
-             FROM orders o JOIN hold h ON h.order_id = o.id
+             FROM orders o JOIN holds h ON h.order_id = o.id
              WHERE o.id = :id AND o.account_id = :account',
             ['id' => $orderId, 'account' => $accountId],
         );

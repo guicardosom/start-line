@@ -23,7 +23,7 @@ final class AccountApiTest extends DatabaseTestCase
         $this->createAccount();
 
         self::assertResponseStatusCodeSame(201);
-        $id = (int) $this->db->fetchOne('SELECT id FROM account');
+        $id = (int) $this->db->fetchOne('SELECT id FROM accounts');
         self::assertSame(['id' => $id, 'email' => self::EMAIL, 'role' => 'runner'], $this->body());
     }
 
@@ -33,7 +33,7 @@ final class AccountApiTest extends DatabaseTestCase
         $this->createAccount(['email' => 'ANA@Example.com']);
 
         $this->assertError(409, 'email_taken');
-        self::assertSame(1, (int) $this->db->fetchOne('SELECT count(*) FROM account'));
+        self::assertSame(1, (int) $this->db->fetchOne('SELECT count(*) FROM accounts'));
     }
 
     #[DataProvider('invalidAccounts')]
@@ -42,7 +42,7 @@ final class AccountApiTest extends DatabaseTestCase
         $this->send('POST', '/accounts', $body, $contentType);
 
         $this->assertError(422, 'invalid_request');
-        self::assertSame(0, (int) $this->db->fetchOne('SELECT count(*) FROM account'));
+        self::assertSame(0, (int) $this->db->fetchOne('SELECT count(*) FROM accounts'));
     }
 
     public static function invalidAccounts(): iterable
@@ -85,7 +85,7 @@ final class AccountApiTest extends DatabaseTestCase
         $user = $this->userOfNextRequest();
 
         self::assertInstanceOf(AccountUser::class, $user);
-        self::assertSame((int) $this->db->fetchOne('SELECT id FROM account'), $user->id);
+        self::assertSame((int) $this->db->fetchOne('SELECT id FROM accounts'), $user->id);
         self::assertSame(['ROLE_ORGANIZER'], $user->getRoles());
     }
 
@@ -110,7 +110,7 @@ final class AccountApiTest extends DatabaseTestCase
         self::assertNotNull($this->userOfNextRequest());
 
         // There is no endpoint for this yet, so the row is changed directly.
-        $this->db->executeStatement('UPDATE account SET password_hash = ?', ['a-different-hash']);
+        $this->db->executeStatement('UPDATE accounts SET password_hash = ?', ['a-different-hash']);
 
         self::assertNull($this->userOfNextRequest());
     }
@@ -192,7 +192,7 @@ final class AccountApiTest extends DatabaseTestCase
     {
         $this->createAccount();
 
-        $hash = $this->db->fetchOne('SELECT password_hash FROM account');
+        $hash = $this->db->fetchOne('SELECT password_hash FROM accounts');
 
         self::assertNotSame(self::PASSWORD, $hash);
         self::assertTrue(password_verify(self::PASSWORD, $hash));

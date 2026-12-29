@@ -30,7 +30,7 @@ final class HoldApiTest extends DatabaseTestCase
         self::assertResponseStatusCodeSame(201);
         $body = $this->json();
         self::assertSame(['holdId', 'orderId', 'distanceId', 'priceCents', 'expiresAt'], array_keys($body));
-        self::assertSame($this->db->fetchOne('SELECT id FROM hold'), $body['holdId']);
+        self::assertSame($this->db->fetchOne('SELECT id FROM holds'), $body['holdId']);
         self::assertSame($this->distanceId, $body['distanceId']);
         self::assertSame(4500, $body['priceCents']);
         self::assertStringEndsWith('+00:00', $body['expiresAt']);
@@ -96,7 +96,7 @@ final class HoldApiTest extends DatabaseTestCase
         // Right body, wrong content type: a plain HTML form on another site can send this.
         $this->client->request('POST', '/holds', server: ['CONTENT_TYPE' => 'text/plain'], content: '{"distanceId":'.$this->distanceId.'}');
         $this->assertError(422, 'invalid_request');
-        self::assertSame(0, $this->db->fetchOne('SELECT count(*) FROM hold'));
+        self::assertSame(0, $this->db->fetchOne('SELECT count(*) FROM holds'));
     }
 
     public function testSigningInIsRequired(): void
@@ -192,7 +192,7 @@ final class HoldApiTest extends DatabaseTestCase
             $this->release($holdId);
 
             $this->assertError(404, 'not_found');
-            self::assertSame('active', $this->db->fetchOne('SELECT status FROM hold'));
+            self::assertSame('active', $this->db->fetchOne('SELECT status FROM holds'));
             $this->assertSpotsTaken(1);
         }
     }
@@ -227,7 +227,7 @@ final class HoldApiTest extends DatabaseTestCase
         $holdId = $this->holdASpot()['holdId'];
 
         foreach (['used', 'expired'] as $status) {
-            $this->db->executeStatement('UPDATE hold SET status = ?', [$status]);
+            $this->db->executeStatement('UPDATE holds SET status = ?', [$status]);
 
             $this->release($holdId);
 
@@ -246,7 +246,7 @@ final class HoldApiTest extends DatabaseTestCase
         $this->release($hold['holdId']);
 
         $this->assertError(409, 'hold_not_active');
-        self::assertSame('expired', $this->db->fetchOne('SELECT status FROM hold'));
+        self::assertSame('expired', $this->db->fetchOne('SELECT status FROM holds'));
         self::assertSame('expired', $this->db->fetchOne('SELECT status FROM orders'));
         $this->assertSpotsTaken(0);
     }
@@ -279,18 +279,18 @@ final class HoldApiTest extends DatabaseTestCase
 
     private function expireIn(string $interval): void
     {
-        $this->db->executeStatement('UPDATE hold SET expires_at = now() + CAST(? AS interval)', [$interval]);
+        $this->db->executeStatement('UPDATE holds SET expires_at = now() + CAST(? AS interval)', [$interval]);
     }
 
     private function assertSpotsTaken(int $expected, ?int $distanceId = null): void
     {
-        self::assertSame($expected, $this->db->fetchOne('SELECT spots_taken FROM distance WHERE id = ?', [$distanceId ?? $this->distanceId]));
+        self::assertSame($expected, $this->db->fetchOne('SELECT spots_taken FROM distances WHERE id = ?', [$distanceId ?? $this->distanceId]));
     }
 
     private function signInAs(int $accountId, string $role = 'runner'): void
     {
         // Skips POST /sessions but goes through the same user provider on each request.
-        $hash = $this->db->fetchOne('SELECT password_hash FROM account WHERE id = ?', [$accountId]);
+        $hash = $this->db->fetchOne('SELECT password_hash FROM accounts WHERE id = ?', [$accountId]);
         $this->client->loginUser(new AccountUser($accountId, $hash, $role));
     }
 
@@ -304,7 +304,7 @@ final class HoldApiTest extends DatabaseTestCase
 
     private function closeRegistration(): void
     {
-        $this->db->executeStatement("UPDATE event SET closes_at = now() - interval '1 second' WHERE id = ?", [$this->eventId]);
+        $this->db->executeStatement("UPDATE events SET closes_at = now() - interval '1 second' WHERE id = ?", [$this->eventId]);
     }
 
     private function assertError(int $status, string $code): void

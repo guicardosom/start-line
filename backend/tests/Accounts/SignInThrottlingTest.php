@@ -106,7 +106,7 @@ final class SignInThrottlingTest extends DatabaseTestCase
             ->hash(self::PASSWORD);
 
         foreach ($emails as $email) {
-            $this->db->insert('account', ['email' => $email, 'password_hash' => $hash, 'role' => 'runner']);
+            $this->db->insert('accounts', ['email' => $email, 'password_hash' => $hash, 'role' => 'runner']);
         }
     }
 

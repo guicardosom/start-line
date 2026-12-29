@@ -72,7 +72,7 @@ final class HoldConcurrencyTest extends DatabaseTestCase
             $processes[] = new Process(['php', 'bin/console', 'app:hold:release', (string) $accountId, (string) $holdId, '--env=test']);
         }
 
-        $outcomes = $this->runTogether($processes, 'hold');
+        $outcomes = $this->runTogether($processes, 'holds');
 
         self::assertSame(['Released' => 1, 'NotActive' => 9], [
             'Released' => $outcomes['Released'] ?? 0,
@@ -96,7 +96,7 @@ final class HoldConcurrencyTest extends DatabaseTestCase
         $accountId = $this->fixtures->account();
         $holdId = $holds->startHold($accountId, $distanceId)->hold->holdId;
         $expiresAt = new \DateTimeImmutable('+5 seconds');
-        $this->db->executeStatement('UPDATE hold SET expires_at = ? WHERE id = ?', [$expiresAt->format('Y-m-d\TH:i:s.uP'), $holdId]);
+        $this->db->executeStatement('UPDATE holds SET expires_at = ? WHERE id = ?', [$expiresAt->format('Y-m-d\TH:i:s.uP'), $holdId]);
 
         $release = new Process(['php', 'bin/console', 'app:hold:release', (string) $accountId, (string) $holdId, '--env=test']);
         $expiry = new Process(['php', 'bin/console', 'app:hold:expire-overdue', '--env=test']);
@@ -104,7 +104,7 @@ final class HoldConcurrencyTest extends DatabaseTestCase
         $this->db->beginTransaction();
         try {
             // The gate: both can still read the hold, but neither can update it.
-            $this->db->fetchOne('SELECT id FROM hold WHERE id = ? FOR UPDATE', [$holdId]);
+            $this->db->fetchOne('SELECT id FROM holds WHERE id = ? FOR UPDATE', [$holdId]);
 
             $release->start();
             $this->waitForBlocked(1, $release);
@@ -121,7 +121,7 @@ final class HoldConcurrencyTest extends DatabaseTestCase
 
         // The release was first in the queue for the row, so it wins; the expiry gets nothing.
         self::assertSame(['Released', '0'], [trim($release->getOutput()), trim($expiry->getOutput())], $release->getErrorOutput().$expiry->getErrorOutput());
-        self::assertSame('released', $this->db->fetchOne('SELECT status FROM hold WHERE id = ?', [$holdId]));
+        self::assertSame('released', $this->db->fetchOne('SELECT status FROM holds WHERE id = ?', [$holdId]));
         $this->assertSpots($distanceId, 3);
     }
 
@@ -176,14 +176,14 @@ final class HoldConcurrencyTest extends DatabaseTestCase
 
     private function assertSpots(int $distanceId, int $expected): void
     {
-        self::assertSame($expected, $this->db->fetchOne("SELECT count(*) FROM hold WHERE status = 'active'"));
-        self::assertSame($expected, $this->db->fetchOne('SELECT spots_taken FROM distance WHERE id = ?', [$distanceId]));
+        self::assertSame($expected, $this->db->fetchOne("SELECT count(*) FROM holds WHERE status = 'active'"));
+        self::assertSame($expected, $this->db->fetchOne('SELECT spots_taken FROM distances WHERE id = ?', [$distanceId]));
     }
 
     private function assertHeld(int $distanceId, int $expected): void
     {
-        self::assertSame($expected, $this->db->fetchOne("SELECT count(*) FROM hold WHERE status = 'active'"));
+        self::assertSame($expected, $this->db->fetchOne("SELECT count(*) FROM holds WHERE status = 'active'"));
         self::assertSame($expected, $this->db->fetchOne('SELECT count(*) FROM orders'));
-        self::assertSame($expected, $this->db->fetchOne('SELECT spots_taken FROM distance WHERE id = ?', [$distanceId]));
+        self::assertSame($expected, $this->db->fetchOne('SELECT spots_taken FROM distances WHERE id = ?', [$distanceId]));
     }
 }

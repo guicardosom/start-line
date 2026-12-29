@@ -15,7 +15,7 @@ final class Fixtures
 
     public function account(string $email = 'runner@example.com', string $role = 'runner'): int
     {
-        return $this->insert('account', [
+        return $this->insert('accounts', [
             'email' => $email,
             'password_hash' => 'not-a-real-hash',
             'role' => $role,
@@ -35,7 +35,7 @@ final class Fixtures
         $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
 
         // array_merge: for string keys, the later array wins.
-        return $this->insert('event', array_merge([
+        return $this->insert('events', array_merge([
             'name' => 'City Run',
             'location' => 'Toronto',
             'event_date' => $now->modify('+1 month')->format('Y-m-d'),
@@ -48,7 +48,7 @@ final class Fixtures
 
     public function distance(int $eventId, int $capacity = 10, int $priceCents = 5000): int
     {
-        return $this->insert('distance', [
+        return $this->insert('distances', [
             'event_id' => $eventId,
             'name' => '10K',
             'price_cents' => $priceCents,

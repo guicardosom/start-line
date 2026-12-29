@@ -17,7 +17,7 @@ final class EventSetup
     public function createPublishedEvent(int $organizerId, string $name, \DateTimeImmutable $opensAt, \DateTimeImmutable $closesAt): int
     {
         return (int) $this->db->fetchOne(
-            "INSERT INTO event (organizer_id, name, location, event_date, time_zone, opens_at, closes_at, status)
+            "INSERT INTO events (organizer_id, name, location, event_date, time_zone, opens_at, closes_at, status)
              VALUES (:organizer, :name, 'Toronto', :date, 'America/Toronto', :opens, :closes, 'published')
              RETURNING id",
             [
@@ -33,7 +33,7 @@ final class EventSetup
     public function addDistance(int $eventId, string $name, int $priceCents, int $capacity): int
     {
         return (int) $this->db->fetchOne(
-            'INSERT INTO distance (event_id, name, price_cents, capacity)
+            'INSERT INTO distances (event_id, name, price_cents, capacity)
              VALUES (:event, :name, :price, :capacity) RETURNING id',
             ['event' => $eventId, 'name' => $name, 'price' => $priceCents, 'capacity' => $capacity],
         );

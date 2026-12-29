@@ -34,10 +34,10 @@ Each module owns its tables. Other modules call its interface and never query it
 
 | Module | Owns | Offers to other modules |
 | --- | --- | --- |
-| Accounts | `account`, sessions | Who is signed in, and their role |
-| Events | `event`, `distance` | Event details; take a spot; release a spot |
-| Registration | `orders`, `hold`, `participant`, `registration` | Start, finish, expire and cancel a registration |
-| Payments | `payment`, `refund` | Charge, check and refund |
+| Accounts | `accounts`, sessions | Who is signed in, and their role |
+| Events | `events`, `distances` | Event details; take a spot; release a spot |
+| Registration | `orders`, `holds`, `participants`, `registrations` | Start, finish, expire and cancel a registration |
+| Payments | `payments`, `refunds` | Charge, check and refund |
 | Notifications | `outbox` | Queue an email |
 
 Registration coordinates the others. Because they share one database, it can finish a payment, confirm a spot and queue an email in a single transaction. Splitting these modules into services would turn that transaction into a multi-step process with undo steps.
@@ -49,15 +49,15 @@ An order is separate from its hold and its registration, so group checkout can l
 *Diagram: Every hold and registration draws on one spot count (data model · nine related tables)*
 
 An arrow points from a record to the records that belong to it\
-account · email, password hash, role\
-event · name, date, time zone, · opens, closes, status\
-distance · name, price, · capacity, spots\_taken\
+accounts · email, password hash, role\
+events · name, date, time zone, · opens, closes, status\
+distances · name, price, · capacity, spots\_taken\
 orders · price at hold, status\
-hold · account, expires at, status\
-payment · amount, request key, status\
-registration · status, waiver accepted at\
-refund · amount, request key, status\
-participant · added by account, name, · birth date, emergency contact
+holds · account, expires at, status\
+payments · amount, request key, status\
+registrations · status, waiver accepted at\
+refunds · amount, request key, status\
+participants · added by account, name, · birth date, emergency contact
 
 A tenth table, `outbox`, stores emails waiting to be sent: recipient, message, status, attempts and next attempt time. Two more tables belong to Symfony rather than the application: `sessions` (D-4) and `cache_items`, which holds the sign-in attempt counters (D-15). Prices are stored in cents and times in UTC.
 
@@ -67,31 +67,31 @@ These hold even if the application code has a bug.
 
 | Rule | How | Protects |
 | --- | --- | --- |
-| Spots taken stay between 0 and capacity | Check constraint on `distance` | NFR-1 |
-| One active hold per account | Unique index on `hold`, active rows only | SYS-2 |
-| A hold belongs to the same account as its order | Foreign key from `hold` (order, account) to `orders` | SYS-2 |
+| Spots taken stay between 0 and capacity | Check constraint on `distances` | NFR-1 |
+| One active hold per account | Unique index on `holds`, active rows only | SYS-2 |
+| A hold belongs to the same account as its order | Foreign key from `holds` (order, account) to `orders` | SYS-2 |
 | Order prices are not negative | Check constraint on `orders` | RUN-5 |
 | One confirmed registration per participant per distance | Unique index on distance, normalized name and birth date, confirmed rows only | SYS-2 |
-| A request key is used once | Unique index on `payment` | NFR-2 |
-| One pending or paid payment per order | Unique index on `payment`, those rows only | NFR-2 |
-| One refund per payment | Unique index on `refund` | NFR-3 |
+| A request key is used once | Unique index on `payments` | NFR-2 |
+| One pending or paid payment per order | Unique index on `payments`, those rows only | NFR-2 |
+| One refund per payment | Unique index on `refunds` | NFR-3 |
 
 ### Statuses
 
 | Record | Statuses |
 | --- | --- |
-| `event` | draft, published |
+| `events` | draft, published |
 | `orders` | open, completed, expired, refunded, released |
-| `hold` | active, used, expired, released |
-| `registration` | confirmed, cancelled |
-| `payment` | pending, paid, failed |
-| `refund` | pending, sent |
+| `holds` | active, used, expired, released |
+| `registrations` | confirmed, cancelled |
+| `payments` | pending, paid, failed |
+| `refunds` | pending, sent |
 
 ## Registration flow
 
 A registration takes three short transactions, with the slow payment call between the second and third.
 
-1. **Hold a spot.** Create the order and the hold, then add 1 to `spots_taken`. If the counter doesn’t change, roll back and answer “sold out”. Before this, the runner’s own overdue hold is expired in a separate transaction: releasing one distance and taking another in the same transaction would lock two `distance` rows, which can deadlock.
+1. **Hold a spot.** Create the order and the hold, then add 1 to `spots_taken`. If the counter doesn’t change, roll back and answer “sold out”. Before this, the runner’s own overdue hold is expired in a separate transaction: releasing one distance and taking another in the same transaction would lock two `distances` rows, which can deadlock.
 2. **Start the payment.** Save the participant and the waiver, check they aren’t already registered for this distance, and save a `pending` payment with its request key.
 3. **Call the provider.** Send the same request key. No transaction is open and no rows are locked.
 4. **Finish.** Mark the payment `paid` and the hold `used`, create the registration, and add the confirmation email to `outbox`.
@@ -99,7 +99,7 @@ A registration takes three short transactions, with the slow payment call betwee
 The counter update that takes a spot:
 
 ```sql
-UPDATE distance
+UPDATE distances
 SET spots_taken = spots_taken + 1
 WHERE id = :id AND spots_taken < capacity;
 -- 1 row changed: spot taken. 0 rows: sold out.

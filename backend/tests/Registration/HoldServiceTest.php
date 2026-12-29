@@ -59,7 +59,7 @@ final class HoldServiceTest extends DatabaseTestCase
     {
         $orderId = $this->start()->hold->orderId;
 
-        $this->db->executeStatement('UPDATE distance SET price_cents = 9900 WHERE id = ?', [$this->distanceId]);
+        $this->db->executeStatement('UPDATE distances SET price_cents = 9900 WHERE id = ?', [$this->distanceId]);
 
         self::assertSame(4500, $this->db->fetchOne('SELECT price_cents FROM orders WHERE id = ?', [$orderId]));
         self::assertSame(4500, $this->start()->hold->priceCents);
@@ -189,7 +189,7 @@ final class HoldServiceTest extends DatabaseTestCase
     {
         $this->start();
         $this->holds->startHold($this->fixtures->account('other@example.com'), $this->distanceId);
-        $holdId = $this->db->fetchOne('SELECT id FROM hold WHERE account_id = ?', [$this->accountId]);
+        $holdId = $this->db->fetchOne('SELECT id FROM holds WHERE account_id = ?', [$this->accountId]);
         $this->clock->sleep(600);
 
         self::assertTrue($this->expirer->expire($holdId));
@@ -200,7 +200,7 @@ final class HoldServiceTest extends DatabaseTestCase
     public function testHoldIsNotExpiredBeforeItsTime(): void
     {
         $this->start();
-        $holdId = $this->db->fetchOne('SELECT id FROM hold');
+        $holdId = $this->db->fetchOne('SELECT id FROM holds');
         $this->clock->sleep(599);
 
         self::assertFalse($this->expirer->expire($holdId));
@@ -213,7 +213,7 @@ final class HoldServiceTest extends DatabaseTestCase
         $this->clock->sleep(600);
 
         self::assertSame(ReleaseOutcome::NotActive, $this->holds->release($this->accountId, $holdId));
-        self::assertSame('expired', $this->db->fetchOne('SELECT status FROM hold'));
+        self::assertSame('expired', $this->db->fetchOne('SELECT status FROM holds'));
         self::assertSame(0, $this->spotsTaken($this->distanceId));
     }
 
@@ -261,18 +261,18 @@ final class HoldServiceTest extends DatabaseTestCase
             CREATE FUNCTION fake_conflict() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
               IF nextval('fake_conflicts') <= %d THEN
-                RAISE unique_violation USING CONSTRAINT = 'one_active_hold_per_account',
-                  MESSAGE = 'duplicate key value violates unique constraint "one_active_hold_per_account"';
+                RAISE unique_violation USING CONSTRAINT = 'uq_holds_account_id',
+                  MESSAGE = 'duplicate key value violates unique constraint "uq_holds_account_id"';
               END IF;
               RETURN NEW;
             END $$
             SQL, $times));
-        $this->db->executeStatement('CREATE TRIGGER fake_conflict BEFORE INSERT ON hold FOR EACH ROW EXECUTE FUNCTION fake_conflict()');
+        $this->db->executeStatement('CREATE TRIGGER fake_conflict BEFORE INSERT ON holds FOR EACH ROW EXECUTE FUNCTION fake_conflict()');
 
         try {
             $test();
         } finally {
-            $this->db->executeStatement('DROP TRIGGER fake_conflict ON hold');
+            $this->db->executeStatement('DROP TRIGGER fake_conflict ON holds');
             $this->db->executeStatement('DROP FUNCTION fake_conflict()');
             $this->db->executeStatement('DROP SEQUENCE fake_conflicts');
         }
@@ -290,7 +290,7 @@ final class HoldServiceTest extends DatabaseTestCase
 
     private function spotsTaken(int $distanceId): int
     {
-        return $this->db->fetchOne('SELECT spots_taken FROM distance WHERE id = ?', [$distanceId]);
+        return $this->db->fetchOne('SELECT spots_taken FROM distances WHERE id = ?', [$distanceId]);
     }
 
     private function orderStatus(int $orderId): string
@@ -303,12 +303,12 @@ final class HoldServiceTest extends DatabaseTestCase
      */
     private function holdRows(): array
     {
-        return $this->db->fetchAllAssociative('SELECT * FROM hold ORDER BY id');
+        return $this->db->fetchAllAssociative('SELECT * FROM holds ORDER BY id');
     }
 
     private function assertNoRows(): void
     {
         self::assertSame(0, $this->db->fetchOne('SELECT count(*) FROM orders'));
-        self::assertSame(0, $this->db->fetchOne('SELECT count(*) FROM hold'));
+        self::assertSame(0, $this->db->fetchOne('SELECT count(*) FROM holds'));
     }
 }

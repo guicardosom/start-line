@@ -28,9 +28,9 @@ final class SchemaRulesTest extends DatabaseTestCase
         // DriverException is the parent of every database error, so the
         // constraint name is what proves the right rule refused.
         $this->expectException(DriverException::class);
-        $this->expectExceptionMessage('spots_within_capacity');
+        $this->expectExceptionMessage('chk_distances_spots_within_capacity');
 
-        $this->db->executeStatement('UPDATE distance SET spots_taken = capacity + 1 WHERE id = ?', [$distanceId]);
+        $this->db->executeStatement('UPDATE distances SET spots_taken = capacity + 1 WHERE id = ?', [$distanceId]);
     }
 
     public function testSpotsTakenCannotGoBelowZero(): void
@@ -38,9 +38,9 @@ final class SchemaRulesTest extends DatabaseTestCase
         $distanceId = $this->fixtures->distance($this->fixtures->event());
 
         $this->expectException(DriverException::class);
-        $this->expectExceptionMessage('spots_within_capacity');
+        $this->expectExceptionMessage('chk_distances_spots_within_capacity');
 
-        $this->db->executeStatement('UPDATE distance SET spots_taken = -1 WHERE id = ?', [$distanceId]);
+        $this->db->executeStatement('UPDATE distances SET spots_taken = -1 WHERE id = ?', [$distanceId]);
     }
 
     public function testAccountCannotHaveTwoActiveHolds(): void
@@ -50,7 +50,7 @@ final class SchemaRulesTest extends DatabaseTestCase
         $this->insertHold($accountId, $distanceId, 'active');
 
         $this->expectException(UniqueConstraintViolationException::class);
-        $this->expectExceptionMessage('one_active_hold_per_account');
+        $this->expectExceptionMessage('uq_holds_account_id');
 
         $this->insertHold($accountId, $distanceId, 'active');
     }
@@ -63,7 +63,7 @@ final class SchemaRulesTest extends DatabaseTestCase
         $this->insertHold($accountId, $distanceId, 'expired');
         $this->insertHold($accountId, $distanceId, 'active');
 
-        self::assertSame(2, $this->db->fetchOne('SELECT count(*) FROM hold WHERE account_id = ?', [$accountId]));
+        self::assertSame(2, $this->db->fetchOne('SELECT count(*) FROM holds WHERE account_id = ?', [$accountId]));
     }
 
     public function testEmailIsUniqueIgnoringCase(): void
@@ -71,7 +71,7 @@ final class SchemaRulesTest extends DatabaseTestCase
         $this->fixtures->account('ana@example.com');
 
         $this->expectException(UniqueConstraintViolationException::class);
-        $this->expectExceptionMessage('account_email_unique');
+        $this->expectExceptionMessage('uq_accounts_email');
 
         $this->fixtures->account('Ana@Example.com');
     }
@@ -84,10 +84,10 @@ final class SchemaRulesTest extends DatabaseTestCase
         $orderId = $this->insertOrder($buyerId, 5000);
 
         $this->expectException(DriverException::class);
-        $this->expectExceptionMessage('hold_account_matches_order');
+        $this->expectExceptionMessage('fk_holds_order_id_account_id');
 
         $this->db->executeStatement(
-            "INSERT INTO hold (order_id, account_id, distance_id, status, expires_at) VALUES (?, ?, ?, 'active', now() + interval '10 minutes')",
+            "INSERT INTO holds (order_id, account_id, distance_id, status, expires_at) VALUES (?, ?, ?, 'active', now() + interval '10 minutes')",
             [$orderId, $otherId, $distanceId],
         );
     }
@@ -97,7 +97,7 @@ final class SchemaRulesTest extends DatabaseTestCase
         $accountId = $this->fixtures->account();
 
         $this->expectException(DriverException::class);
-        $this->expectExceptionMessage('orders_price_not_negative');
+        $this->expectExceptionMessage('chk_orders_price_not_negative');
 
         $this->insertOrder($accountId, -1);
     }
@@ -115,7 +115,7 @@ final class SchemaRulesTest extends DatabaseTestCase
         $orderId = $this->insertOrder($accountId, 5000);
 
         $this->db->executeStatement(
-            "INSERT INTO hold (order_id, account_id, distance_id, status, expires_at) VALUES (?, ?, ?, ?, now() + interval '10 minutes')",
+            "INSERT INTO holds (order_id, account_id, distance_id, status, expires_at) VALUES (?, ?, ?, ?, now() + interval '10 minutes')",
             [$orderId, $accountId, $distanceId, $status],
         );
     }

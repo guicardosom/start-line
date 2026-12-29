@@ -58,7 +58,7 @@ final class HoldService
                 return $this->createHold($accountId, $distance, $now);
             } catch (UniqueConstraintViolationException $e) {
                 // Another request for this account got there first. Anything else is a bug.
-                if (!str_contains($e->getMessage(), 'one_active_hold_per_account')) {
+                if (!str_contains($e->getMessage(), 'uq_holds_account_id')) {
                     throw $e;
                 }
             }
@@ -76,7 +76,7 @@ final class HoldService
             // Owner, status and time are checked by the UPDATE itself, so a second
             // release or the expiry of the same hold can't also win.
             $hold = $this->db->fetchAssociative(
-                "UPDATE hold SET status = 'released'
+                "UPDATE holds SET status = 'released'
                  WHERE id = :id AND account_id = :account AND status = 'active' AND expires_at > :now
                  RETURNING order_id, distance_id",
                 ['id' => $holdId, 'account' => $accountId, 'now' => $this->clock->now()->format('Y-m-d\TH:i:s.uP')],
@@ -98,7 +98,7 @@ final class HoldService
         }
 
         $owned = $this->db->fetchOne(
-            'SELECT 1 FROM hold WHERE id = :id AND account_id = :account',
+            'SELECT 1 FROM holds WHERE id = :id AND account_id = :account',
             ['id' => $holdId, 'account' => $accountId],
         );
         if (false === $owned) {
@@ -125,7 +125,7 @@ final class HoldService
                 ['account' => $accountId, 'price' => $distance->priceCents, 'now' => $now->format(\DATE_ATOM)],
             );
             $holdId = $this->db->fetchOne(
-                "INSERT INTO hold (order_id, account_id, distance_id, status, expires_at)
+                "INSERT INTO holds (order_id, account_id, distance_id, status, expires_at)
                  VALUES (:order, :account, :distance, 'active', :expires) RETURNING id",
                 ['order' => $orderId, 'account' => $accountId, 'distance' => $distance->id, 'expires' => $expiresAt->format(\DATE_ATOM)],
             );
@@ -149,7 +149,7 @@ final class HoldService
     {
         $row = $this->db->fetchAssociative(
             "SELECT h.id, h.order_id, h.distance_id, o.price_cents, h.expires_at
-             FROM hold h JOIN orders o ON o.id = h.order_id
+             FROM holds h JOIN orders o ON o.id = h.order_id
              WHERE h.account_id = :account AND h.status = 'active'",
             ['account' => $accountId],
         );
