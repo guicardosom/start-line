@@ -8,15 +8,28 @@ use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Component\Security\Core\User\UserProviderInterface;
 
 /**
+ * Purpose: Loads accounts for Symfony security, at sign-in and on later requests.
+ *
  * @implements UserProviderInterface<AccountUser>
  */
 final class AccountUserProvider implements UserProviderInterface
 {
+    /**
+     * Purpose: Receive the account storage.
+     */
     public function __construct(private readonly AccountRepository $accounts)
     {
     }
 
-    // Called at sign-in with the email from the request.
+    /**
+     * Purpose: Find the account signing in.
+     *
+     * @param string $identifier The email from the request.
+     *
+     * @return UserInterface The account.
+     *
+     * @throws UserNotFoundException If there is no account with that email.
+     */
     public function loadUserByIdentifier(#[\SensitiveParameter] string $identifier): UserInterface
     {
         // PostgreSQL rejects NUL bytes in text, which would be a 500.
@@ -26,8 +39,17 @@ final class AccountUserProvider implements UserProviderInterface
         return $user ?? throw new UserNotFoundException();
     }
 
-    // PHP keeps nothing in memory between requests, so Symfony reloads the
-    // signed-in user from here on each one.
+    /**
+     * Purpose: Reload the signed-in user from the database. Under PHP-FPM no objects survive
+     * between requests, so Symfony calls this on each signed-in one.
+     *
+     * @param UserInterface $user The copy kept in the session.
+     *
+     * @return UserInterface The account as it is now.
+     *
+     * @throws UnsupportedUserException If the user isn't an AccountUser.
+     * @throws UserNotFoundException    If the account no longer exists.
+     */
     public function refreshUser(UserInterface $user): UserInterface
     {
         if (!$user instanceof AccountUser) {
@@ -37,6 +59,13 @@ final class AccountUserProvider implements UserProviderInterface
         return $this->accounts->findById($user->id) ?? throw new UserNotFoundException();
     }
 
+    /**
+     * Purpose: Tell Symfony which user class this provider loads.
+     *
+     * @param string $class A user class name.
+     *
+     * @return bool True for AccountUser.
+     */
     public function supportsClass(string $class): bool
     {
         return AccountUser::class === $class;

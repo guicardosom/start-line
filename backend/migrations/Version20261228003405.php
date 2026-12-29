@@ -7,17 +7,32 @@ namespace DoctrineMigrations;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
+/**
+ * Purpose: The first schema: accounts, events, distances, orders and holds, under the
+ * names they had then.
+ */
 final class Version20261228003405 extends AbstractMigration
 {
+    /**
+     * Purpose: Describe the migration in Doctrine's listings.
+     *
+     * @return string One sentence.
+     */
     public function getDescription(): string
     {
         return 'Accounts, events, distances, orders and holds, with the rules the database enforces';
     }
 
-    // addSql() only queues a statement; Doctrine runs the queue afterwards,
-    // in one transaction. Postgres can roll back DDL, so a failure leaves nothing behind.
+    /**
+     * Purpose: Apply the change.
+     *
+     * @param Schema $schema Not used: the SQL is written by hand.
+     */
     public function up(Schema $schema): void
     {
+        // addSql() only queues a statement; Doctrine runs the queue afterwards, in one
+        // transaction per migration. PostgreSQL can roll back DDL, so a failed migration
+        // leaves nothing behind.
         $this->addSql(<<<'SQL'
             CREATE TABLE account (
                 id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -92,6 +107,11 @@ final class Version20261228003405 extends AbstractMigration
             SQL);
     }
 
+    /**
+     * Purpose: Undo the change.
+     *
+     * @param Schema $schema Not used: the SQL is written by hand.
+     */
     public function down(Schema $schema): void
     {
         // Reverse order of creation, so no foreign key points at a dropped table.

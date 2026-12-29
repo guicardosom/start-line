@@ -6,11 +6,16 @@ use App\Events\SpotCounter;
 use Doctrine\DBAL\Connection;
 
 /**
- * Compares each distance's counter with the rows it should be counting.
- * Plan 2 adds confirmed registrations to the active holds.
+ * Purpose: Compares each distance's counter with the holds it should be counting. It reports
+ * differences and doesn't repair them. Only active holds are counted: confirmed
+ * registrations (NFR-1) don't exist yet.
+ * Implements: D-6
  */
 final class CounterCheck
 {
+    /**
+     * Purpose: Receive the connection and the spot counter.
+     */
     public function __construct(
         private readonly Connection $db,
         private readonly SpotCounter $spots,
@@ -18,9 +23,11 @@ final class CounterCheck
     }
 
     /**
-     * Call outside a transaction.
+     * Purpose: Find the distances whose counter is wrong.
+     * Concurrency: One REPEATABLE READ transaction, so both counts are of the same moment.
+     * Requires: Call outside a transaction.
      *
-     * @return list<CounterDifference>
+     * @return list<CounterDifference> Empty when every counter is right.
      */
     public function differences(): array
     {

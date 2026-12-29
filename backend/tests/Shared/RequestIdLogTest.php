@@ -5,6 +5,9 @@ namespace App\Tests\Shared;
 use App\Tests\Support\DatabaseTestCase;
 use Monolog\Handler\TestHandler;
 
+/**
+ * Purpose: Tests that log records carry the request ID (NFR-12).
+ */
 final class RequestIdLogTest extends DatabaseTestCase
 {
     public function testLogRecordsCarryTheRequestId(): void

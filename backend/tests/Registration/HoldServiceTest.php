@@ -14,6 +14,9 @@ use App\Tests\Support\Fixtures;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
 
+/**
+ * Purpose: Tests the rules for holding and releasing, with a clock the test controls.
+ */
 final class HoldServiceTest extends DatabaseTestCase
 {
     private const OPENS_AT = '2027-01-01T00:00:00+00:00';

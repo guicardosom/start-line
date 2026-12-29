@@ -8,8 +8,16 @@ use Doctrine\DBAL\ParameterType;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 
+/**
+ * Purpose: Ends overdue holds and returns their spots. The hold and its order become
+ * expired.
+ * Implements: SYS-3, NFR-7
+ */
 final class HoldExpirer
 {
+    /**
+     * Purpose: Receive the connection, spot counter, clock and logger.
+     */
     public function __construct(
         private readonly Connection $db,
         private readonly SpotCounter $spots,
@@ -19,7 +27,13 @@ final class HoldExpirer
     }
 
     /**
-     * True if this call expired the hold. False if it isn't overdue or active.
+     * Purpose: Expire one hold, if it is active and overdue.
+     * Changes: Marks the hold and its order expired and releases the spot.
+     * Concurrency: One transaction. Safe to repeat: only one caller can expire a hold.
+     *
+     * @param int $holdId The hold.
+     *
+     * @return bool True if this call expired it; false if it isn't overdue or active.
      */
     public function expire(int $holdId): bool
     {
@@ -55,10 +69,17 @@ final class HoldExpirer
     }
 
     /**
-     * Expires every hold that is overdue when the call starts, oldest first, and returns
-     * how many. One that fails is logged and left for the next call.
+     * Purpose: Expire every hold that is overdue when the call starts, oldest first.
+     * Changes: As expire(), for each one. A hold that fails is logged and left for the next call.
+     * Concurrency: Each hold has its own transaction.
+     * Implements: D-8
      *
-     * @param ?\Closure(): bool $shouldStop asked before each hold; true ends the call early
+     * @param int                 $batchSize  How many holds to read at a time.
+     * @param (\Closure(): bool)|null $shouldStop Asked before each hold; true ends the call early.
+     *
+     * @return int How many were expired.
+     *
+     * @throws \Throwable If the database can no longer be queried, which ends the call.
      */
     public function expireOverdue(int $batchSize = 500, ?\Closure $shouldStop = null): int
     {
@@ -88,6 +109,8 @@ final class HoldExpirer
                 ['limit' => ParameterType::INTEGER],
             );
 
+            // This assigns each row's values straight to the two cursor variables, which keep
+            // the last row's values after the loop.
             foreach ($holds as ['id' => $afterId, 'expires_at' => $afterExpiry]) {
                 if (null !== $shouldStop && $shouldStop()) {
                     return $expired;
@@ -110,7 +133,11 @@ final class HoldExpirer
     }
 
     /**
-     * Call outside a transaction: each hold is expired in its own.
+     * Purpose: Expire one account's overdue holds now, without waiting for the worker.
+     * Changes: As expire().
+     * Requires: Call outside a transaction: each hold is expired in its own.
+     *
+     * @param int $accountId The account.
      */
     public function expireOverdueForAccount(int $accountId): void
     {

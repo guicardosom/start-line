@@ -6,6 +6,9 @@ use App\Events\SpotCounter;
 use App\Tests\Support\DatabaseTestCase;
 use App\Tests\Support\Fixtures;
 
+/**
+ * Purpose: Tests taking and releasing spots, one request at a time.
+ */
 final class SpotCounterTest extends DatabaseTestCase
 {
     private Fixtures $fixtures;
@@ -16,7 +19,6 @@ final class SpotCounterTest extends DatabaseTestCase
         parent::setUp();
 
         $this->fixtures = new Fixtures($this->db);
-        // Built by hand: the test container drops services that no app code uses yet.
         $this->counter = new SpotCounter($this->db);
     }
 

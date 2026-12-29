@@ -8,6 +8,8 @@ use App\Tests\Support\Fixtures;
 use Symfony\Component\Process\Process;
 
 /**
+ * Purpose: Tests holds, releases and expiry running at once in separate processes.
+ *
  * Real processes with their own database connections, like parallel requests.
  */
 final class HoldConcurrencyTest extends DatabaseTestCase

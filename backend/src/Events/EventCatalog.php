@@ -5,16 +5,23 @@ namespace App\Events;
 use Doctrine\DBAL\Connection;
 
 /**
- * Reads published events. Drafts are treated as if they didn't exist.
+ * Purpose: Reads published events. Drafts are treated as if they didn't exist.
+ * Implements: ORG-4
  */
 final class EventCatalog
 {
+    /**
+     * Purpose: Receive the database connection.
+     */
     public function __construct(private readonly Connection $db)
     {
     }
 
     /**
-     * @return list<EventSummary> soonest first
+     * Purpose: List every published event, including past ones.
+     * Implements: RUN-1
+     *
+     * @return list<EventSummary> Ordered by event date, soonest first.
      */
     public function listPublished(): array
     {
@@ -46,6 +53,14 @@ final class EventCatalog
         ), $rows);
     }
 
+    /**
+     * Purpose: One event with its distances and the spots left in each.
+     * Implements: RUN-1
+     *
+     * @param int $eventId The event ID.
+     *
+     * @return EventDetails|null The event, or null if it is missing or a draft.
+     */
     public function findPublished(int $eventId): ?EventDetails
     {
         $row = $this->db->fetchAssociative(
@@ -100,7 +115,11 @@ final class EventCatalog
     }
 
     /**
-     * Null when the distance doesn't exist or its event is a draft.
+     * Purpose: What is needed to hold a spot in a distance.
+     *
+     * @param int $distanceId The distance ID.
+     *
+     * @return DistanceForHold|null The distance, or null if it is missing or its event is a draft.
      */
     public function distanceForHold(int $distanceId): ?DistanceForHold
     {
@@ -133,8 +152,8 @@ final class EventCatalog
     }
 
     /**
-     * DBAL returns a timestamptz as a string in the session's time zone, such as
-     * "2027-01-01 23:00:00+09". This reads the offset and converts to UTC.
+     * Purpose: Convert a timestamptz to UTC. DBAL returns it as a string in the database
+     * session's time zone, such as "2027-01-01 23:00:00+09".
      */
     private function utc(string $timestamp): \DateTimeImmutable
     {

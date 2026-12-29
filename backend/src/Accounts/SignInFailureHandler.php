@@ -9,10 +9,20 @@ use Symfony\Component\Security\Core\Exception\TooManyLoginAttemptsAuthentication
 use Symfony\Component\Security\Http\Authentication\AuthenticationFailureHandlerInterface;
 
 /**
- * One answer for a wrong password and an unknown email.
+ * Purpose: Answers a failed sign-in.
+ * Security: One answer for a wrong password and an unknown email.
  */
 final class SignInFailureHandler implements AuthenticationFailureHandlerInterface
 {
+    /**
+     * Purpose: Turn a sign-in failure into the API's error response.
+     * Implements: NFR-16
+     *
+     * @param Request                 $request   The sign-in request.
+     * @param AuthenticationException $exception Why it failed.
+     *
+     * @return JsonResponse 429 too_many_attempts if throttled, otherwise 401 invalid_credentials.
+     */
     public function onAuthenticationFailure(Request $request, AuthenticationException $exception): JsonResponse
     {
         // login_throttling reports "blocked" as just another sign-in failure.

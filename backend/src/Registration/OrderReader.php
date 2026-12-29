@@ -4,16 +4,28 @@ namespace App\Registration;
 
 use Doctrine\DBAL\Connection;
 
+/**
+ * Purpose: Reads orders for their owners.
+ */
 final class OrderReader
 {
+    /**
+     * Purpose: Receive the database connection.
+     */
     public function __construct(private readonly Connection $db)
     {
     }
 
     /**
-     * Null when there is no such order or it belongs to someone else (NFR-10).
+     * Purpose: Read an order, only if the account owns it.
+     * Security: The owner is part of the query (NFR-10).
+     *
+     * @param int $orderId   The order.
+     * @param int $accountId The account asking.
      *
      * @return array{id: int, status: string, priceCents: int, hold: array{holdId: int, distanceId: int, status: string, expiresAt: string}}|null
+     *         The order, or null if there is none or it belongs to someone else. Statuses are
+     *         as stored, so an overdue hold shows "active" until it is expired.
      */
     public function findForAccount(int $orderId, int $accountId): ?array
     {

@@ -6,8 +6,10 @@ use App\Accounts\AccountUser;
 use App\Tests\Support\DatabaseTestCase;
 
 /**
- * The counters are rows in the database, so they are emptied before each test
- * like any other table. The window is 1 minute; these tests take seconds.
+ * Purpose: Tests the sign-in limits (NFR-16).
+ *
+ * The counters are rows in the database, so they are emptied before each test like any
+ * other table. The window is 1 minute; these tests take seconds.
  */
 final class SignInThrottlingTest extends DatabaseTestCase
 {

@@ -5,14 +5,25 @@ namespace App\Tests\Support;
 use Doctrine\DBAL\Connection;
 
 /**
- * Inserts the rows a test needs and returns their ids.
+ * Purpose: Inserts the rows a test needs and returns their IDs.
  */
 final class Fixtures
 {
+    /**
+     * Purpose: Receive the database connection.
+     */
     public function __construct(private readonly Connection $db)
     {
     }
 
+    /**
+     * Purpose: Add an account that can't sign in: its hash is not a real one.
+     *
+     * @param string $email Must be unused.
+     * @param string $role  "runner" or "organizer".
+     *
+     * @return int The new account ID.
+     */
     public function account(string $email = 'runner@example.com', string $role = 'runner'): int
     {
         return $this->insert('accounts', [
@@ -23,7 +34,12 @@ final class Fixtures
     }
 
     /**
-     * @param array<string, mixed> $overrides column => value
+     * Purpose: Add an event, by default published and open for registration now.
+     *
+     * @param array<string, mixed> $overrides Column => value, replacing the defaults. An organizer
+     *                                        is created unless organizer_id is given.
+     *
+     * @return int The new event ID.
      */
     public function event(array $overrides = []): int
     {
@@ -46,6 +62,15 @@ final class Fixtures
         ], $overrides));
     }
 
+    /**
+     * Purpose: Add a distance with no spots taken.
+     *
+     * @param int $eventId    The event it belongs to.
+     * @param int $capacity   Number of spots.
+     * @param int $priceCents Price.
+     *
+     * @return int The new distance ID.
+     */
     public function distance(int $eventId, int $capacity = 10, int $priceCents = 5000): int
     {
         return $this->insert('distances', [

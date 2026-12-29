@@ -9,10 +9,17 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Psr\Clock\ClockInterface;
 
+/**
+ * Purpose: Starts and releases holds, the rules for both.
+ * Implements: SYS-2, SYS-3, D-5
+ */
 final class HoldService
 {
     private const HOLD_LENGTH = '+10 minutes';
 
+    /**
+     * Purpose: Receive the connection, event reader, spot counter, expirer and clock.
+     */
     public function __construct(
         private readonly Connection $db,
         private readonly EventCatalog $events,
@@ -23,7 +30,20 @@ final class HoldService
     }
 
     /**
-     * The order of the checks decides which answer wins; see "POST /holds" in docs/design.md.
+     * Purpose: Hold a spot for 10 minutes. The order of the checks decides which answer wins;
+     * see "POST /holds" in docs/design.md.
+     * Changes: Adds an order and a hold and takes one spot. First expires the account's
+     * overdue holds.
+     * Concurrency: A repeat returns the same hold while it lasts. A unique index allows one
+     * active hold per account, even for parallel requests.
+     * Requires: Call outside a transaction.
+     * Implements: RUN-2, RUN-3, SYS-2, SYS-5
+     *
+     * @param int $accountId  The runner's account, taken from the session.
+     * @param int $distanceId The distance wanted.
+     *
+     * @return HoldResult Created or Existing with the hold, otherwise SoldOut,
+     *                    RegistrationClosed, HoldExists or NotFound.
      */
     public function startHold(int $accountId, int $distanceId): HoldResult
     {
@@ -40,7 +60,8 @@ final class HoldService
         // insert and was gone again by the time we looked for it.
         for ($attempt = 1; $attempt <= 2; ++$attempt) {
             $existing = $this->activeHold($accountId);
-            // A repeat of a successful request gets the same answer, even after closing.
+            // A repeat of a successful request gets the same hold while it lasts, even after
+            // registration closes (SYS-5).
             if (null !== $existing && $existing->distanceId === $distanceId) {
                 return new HoldResult(HoldOutcome::Existing, $existing);
             }
@@ -57,7 +78,8 @@ final class HoldService
             try {
                 return $this->createHold($accountId, $distance, $now);
             } catch (UniqueConstraintViolationException $e) {
-                // Another request for this account got there first. Anything else is a bug.
+                // Another request for this account got there first. A violation of any other unique
+                // index is a bug.
                 if (!str_contains($e->getMessage(), 'uq_holds_account_id')) {
                     throw $e;
                 }
@@ -68,7 +90,18 @@ final class HoldService
     }
 
     /**
-     * Gives up the account's own active hold and returns its spot at once (RUN-9).
+     * Purpose: Give up the account's own active hold and return its spot at once.
+     * Changes: Marks the hold and its order released and releases the spot. An overdue hold is
+     * expired instead.
+     * Concurrency: One transaction. Only one of several releases or an expiry can win.
+     * Requires: Call outside a transaction.
+     * Implements: RUN-9, D-16
+     *
+     * @param int $accountId The account asking.
+     * @param int $holdId    The hold to release.
+     *
+     * @return ReleaseOutcome Released; NotActive if the account's hold already ended or is
+     *                        overdue; NotFound if the account has no such hold.
      */
     public function release(int $accountId, int $holdId): ReleaseOutcome
     {
@@ -128,6 +161,10 @@ final class HoldService
         return ReleaseOutcome::NotActive;
     }
 
+    /**
+     * Purpose: Write the order and hold and take the spot, in one transaction. Nothing is kept
+     * if the distance is sold out.
+     */
     private function createHold(int $accountId, DistanceForHold $distance, \DateTimeImmutable $now): HoldResult
     {
         // Whole seconds, so this answer and a later repeat show exactly the same time.
@@ -158,7 +195,7 @@ final class HoldService
             }
             $this->db->commit();
         } finally {
-            // Still open means sold out or an exception. "finally" runs even after "return".
+            // Still open means sold out or an exception.
             if ($this->db->isTransactionActive()) {
                 $this->db->rollBack();
             }
@@ -167,6 +204,9 @@ final class HoldService
         return new HoldResult(HoldOutcome::Created, new HoldView($holdId, $orderId, $distance->id, $distance->priceCents, $expiresAt));
     }
 
+    /**
+     * @return HoldView|null The account's active hold, overdue or not.
+     */
     private function activeHold(int $accountId): ?HoldView
     {
         $row = $this->db->fetchAssociative(

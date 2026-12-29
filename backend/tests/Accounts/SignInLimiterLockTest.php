@@ -10,9 +10,11 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\DoctrineDbalPostgreSqlStore;
 
 /**
- * Without the lock the limits still pass every one-request-at-a-time test, but
- * parallel attempts overwrite each other's count. So this holds the lock from a
- * second database session and expects the limiter to wait for it.
+ * Purpose: Tests that the sign-in limiters count under a PostgreSQL lock (D-15).
+ *
+ * Without the lock the limits still pass every one-request-at-a-time test, but parallel
+ * attempts overwrite each other's count. So this holds the lock from a second database
+ * session and expects the limiter to wait for it.
  */
 final class SignInLimiterLockTest extends DatabaseTestCase
 {
@@ -35,6 +37,11 @@ final class SignInLimiterLockTest extends DatabaseTestCase
         }
     }
 
+    /**
+     * Purpose: The names of both sign-in limiters.
+     *
+     * @return iterable<string, array{string}>
+     */
     public static function limiters(): iterable
     {
         yield 'per email' => ['sign_in_per_email'];

@@ -32,7 +32,8 @@ services:
     image: start-line-app
     pull_policy: never # built by the "app" service
     command: ["php", "bin/console", "app:worker"]
-    # The PHP-FPM image asks to be stopped with SIGQUIT, which the worker ignores.
+    # The PHP-FPM image asks to be stopped with SIGQUIT. The worker has no handler for it,
+    # so it would be killed in the middle of a job.
     stop_signal: SIGTERM
     # PHP would otherwise be process 1, which ignores a signal that arrives before
     # the worker has set up its handler. "init" puts a tiny parent process there.

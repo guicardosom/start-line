@@ -5,16 +5,27 @@ namespace App\Events;
 use Doctrine\DBAL\Connection;
 
 /**
- * The only code that changes distance.spots_taken.
+ * Purpose: The only application code that changes distances.spots_taken.
+ * Implements: NFR-1, D-6
  */
 final class SpotCounter
 {
+    /**
+     * Purpose: Receive the database connection.
+     */
     public function __construct(private readonly Connection $db)
     {
     }
 
     /**
-     * False means sold out (or no such distance). Runs in the caller's transaction, if any.
+     * Purpose: Take one spot, if one is left.
+     * Changes: Adds 1 to spots_taken.
+     * Concurrency: Runs in the caller's transaction, if any, and keeps the distance row locked
+     * until that ends.
+     *
+     * @param int $distanceId The distance.
+     *
+     * @return bool False if sold out, or if there is no such distance.
      */
     public function takeSpot(int $distanceId): bool
     {
@@ -31,6 +42,16 @@ final class SpotCounter
         );
     }
 
+    /**
+     * Purpose: Return one spot.
+     * Changes: Subtracts 1 from spots_taken.
+     * Concurrency: Runs in the caller's transaction, if any.
+     * Requires: The hold being ended in that transaction is what counted the spot.
+     *
+     * @param int $distanceId The distance.
+     *
+     * @throws \LogicException If there was no spot to release.
+     */
     public function releaseSpot(int $distanceId): void
     {
         $changed = $this->db->executeStatement(
@@ -49,7 +70,9 @@ final class SpotCounter
     }
 
     /**
-     * @return array<int, int> distance id => spots taken
+     * Purpose: Every counter, for the counter check.
+     *
+     * @return array<int, int> Distance ID => spots taken.
      */
     public function allTaken(): array
     {

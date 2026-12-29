@@ -5,7 +5,7 @@ namespace App\Shared;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
- * Signs the runners in over HTTP, so the rush itself does no password hashing.
+ * Purpose: Signs the runners in over HTTP, so the rush itself does no password hashing.
  */
 final class LoadTestSignIn
 {
@@ -13,14 +13,25 @@ final class LoadTestSignIn
     // once from one address, so this stays below that.
     private const AT_A_TIME = 20;
 
+    /**
+     * Purpose: Receive the HTTP client.
+     */
     public function __construct(private readonly HttpClientInterface $http)
     {
     }
 
     /**
-     * @param list<string> $emails
+     * Purpose: Sign every runner in, a batch at a time.
+     * Changes: The app creates one session per runner.
+     * Implements: NFR-16
      *
-     * @return list<string> one "PHPSESSID=..." per email, in the same order
+     * @param string       $baseUrl  Where the app listens.
+     * @param list<string> $emails   The runners' emails.
+     * @param string       $password The password they all share.
+     *
+     * @return list<string> One "PHPSESSID=..." per email, in the same order.
+     *
+     * @throws \RuntimeException If any sign-in isn't a 204 with a session cookie.
      */
     public function signIn(string $baseUrl, array $emails, #[\SensitiveParameter] string $password): array
     {
@@ -36,7 +47,7 @@ final class LoadTestSignIn
             }
 
             foreach ($responses as $response) {
-                // getStatusCode() doesn't throw on 4xx; "false" stops the other two from doing so.
+                // getStatusCode() doesn't throw on 4xx or 5xx; "false" stops the other two from doing so.
                 $status = $response->getStatusCode();
                 $cookie = null;
                 foreach ($response->getHeaders(false)['set-cookie'] ?? [] as $header) {

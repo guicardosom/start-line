@@ -14,6 +14,9 @@ use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\PasswordHasher\Hasher\PasswordHasherFactoryInterface;
 
+/**
+ * Purpose: Tests the load test preparation, above all that it won't empty another database.
+ */
 final class LoadTestPrepareTest extends DatabaseTestCase
 {
     public function testRefusesToRunOutsideTheLoadTestEnvironment(): void

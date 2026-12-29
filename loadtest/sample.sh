@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs inside its own container, which sees every container's cgroup (run.sh
-# starts it). Five times a second it prints the counters the kernel keeps:
+# starts it). About every 0.2 s it prints the counters the kernel keeps:
 #   S time busy-ticks total-ticks swap-used-kB available-kB pages-swapped-out
 #   C time name cpu-microseconds memory-bytes inactive-file-bytes anon-bytes peak-bytes
 # Arguments: name=container-id for the containers that are already running.

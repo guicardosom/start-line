@@ -10,10 +10,11 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\OutputInterface;
 
 /**
- * The background worker. Unlike a web request under PHP-FPM, which starts from a clean
- * slate every time, this process lives for days: objects and database connections stay
- * until we drop them, nothing catches an exception for us, and code changes only apply
+ * Purpose: The background worker. Unlike a web request under PHP-FPM, which starts from a
+ * clean slate every time, this process lives for days: objects and database connections
+ * stay until we drop them, nothing catches an exception for us, and code changes only apply
  * after a restart.
+ * Implements: D-8
  */
 #[AsCommand(name: 'app:worker', description: 'Run the background jobs until stopped')]
 final class WorkerCommand
@@ -23,6 +24,9 @@ final class WorkerCommand
 
     private bool $stopping = false;
 
+    /**
+     * Purpose: Receive the expirer, counter check, connection and logger.
+     */
     public function __construct(
         private readonly HoldExpirer $expirer,
         private readonly CounterCheck $counterCheck,
@@ -31,6 +35,18 @@ final class WorkerCommand
     ) {
     }
 
+    /**
+     * Purpose: Run app:worker: expire holds every 10 seconds and check the counters every 60,
+     * until SIGTERM or SIGINT.
+     * Changes: As HoldExpirer::expireOverdue(); differences are only logged.
+     * Implements: NFR-7
+     *
+     * @param OutputInterface $output Receives memory use when rounds is given.
+     * @param int             $rounds If above 0, run every job this many times without waiting,
+     *                                then exit.
+     *
+     * @return int Exit code 0.
+     */
     public function __invoke(
         OutputInterface $output,
         #[Option(description: 'Run every job this many times without waiting, print memory use, then exit')]
@@ -73,7 +89,7 @@ final class WorkerCommand
     }
 
     /**
-     * The loop above without its waiting, to check that a long-lived process doesn't grow.
+     * Purpose: The loop above without its waiting, to check that a long-lived process doesn't grow.
      */
     private function runRounds(int $rounds, OutputInterface $output): int
     {
@@ -90,6 +106,9 @@ final class WorkerCommand
         return Command::SUCCESS;
     }
 
+    /**
+     * Purpose: Run one job, so that its failure is logged and the worker carries on.
+     */
     private function run(string $job, \Closure $work): void
     {
         try {

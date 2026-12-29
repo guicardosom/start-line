@@ -10,7 +10,7 @@ use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Component\Security\Core\Exception\AuthenticationException;
 
 /**
- * Turns errors into {"error": "<code>"}.
+ * Purpose: Turns errors into {"error": "<code>"}.
  *
  * The priority matters: Symfony's firewall handles security exceptions at 1 and its
  * error listener logs at 0, both before this; the HTML error page at -128 never runs
@@ -19,6 +19,12 @@ use Symfony\Component\Security\Core\Exception\AuthenticationException;
 #[AsEventListener(priority: -64)]
 final class ApiExceptionListener
 {
+    /**
+     * Purpose: Set the JSON response for an exception. Security exceptions, and statuses
+     * without a code here, are left to Symfony.
+     *
+     * @param ExceptionEvent $event The exception; receives the response.
+     */
     public function __invoke(ExceptionEvent $event): void
     {
         $exception = $event->getThrowable();

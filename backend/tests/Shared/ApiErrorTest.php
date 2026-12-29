@@ -9,6 +9,9 @@ use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 
+/**
+ * Purpose: Tests that errors reach the client as JSON codes.
+ */
 final class ApiErrorTest extends DatabaseTestCase
 {
     public function testUnknownRouteReturnsNotFound(): void

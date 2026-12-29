@@ -48,6 +48,7 @@ PHP, Composer and k6 run in containers. Don't install them on my machine.
 - Enforce rules that must never break in the database (constraints, indexes),
   not only in PHP.
 - Passwords are hashed. No secrets in git.
+- Follow docs/code-comments.md for all code comments.
 
 ## SQL naming and layout
 

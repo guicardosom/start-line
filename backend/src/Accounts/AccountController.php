@@ -14,11 +14,18 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
 use Symfony\Component\Validator\Constraints\Email;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 
+/**
+ * Purpose: HTTP endpoints for creating accounts, signing in and signing out.
+ * Implements: SYS-1, D-4
+ */
 final class AccountController
 {
     private const MIN_PASSWORD_LENGTH = 12;
     private const MAX_EMAIL_LENGTH = 254;
 
+    /**
+     * Purpose: Receive the account storage, password hashers and validator.
+     */
     public function __construct(
         private readonly AccountRepository $accounts,
         private readonly PasswordHasherFactoryInterface $hashers,
@@ -26,13 +33,25 @@ final class AccountController
     ) {
     }
 
+    /**
+     * Purpose: Create a runner or organizer account.
+     * Access: Anyone, for either role.
+     * Changes: Adds one account.
+     *
+     * @param Request $request JSON body with email (at most 254 bytes), password (at least 12
+     *                          characters) and role ("runner" or "organizer").
+     *
+     * @return JsonResponse 201 with id, email and role, or 409 email_taken (ignoring case).
+     *
+     * @throws UnprocessableEntityHttpException If the body isn't JSON, or a field is missing or invalid.
+     */
     #[Route('/accounts', methods: ['POST'])]
     public function create(Request $request): JsonResponse
     {
         JsonRequest::requireJson($request);
 
-        // PHP has no request binding here: decode into an array and check each field.
-        // Broken JSON gives null.
+        // Symfony can map a body onto an object (#[MapRequestPayload]); we check the three
+        // fields by hand instead. json_decode() returns null for broken JSON, it doesn't throw.
         $data = json_decode($request->getContent(), true);
         $email = $data['email'] ?? null;
         $password = $data['password'] ?? null;
@@ -62,8 +81,20 @@ final class AccountController
         return new JsonResponse(['id' => $id, 'email' => $email, 'role' => $role], 201);
     }
 
-    // The password is checked before this runs, by json_login in security.yaml.
-    // A JSON request only gets here if it succeeded.
+    /**
+     * Purpose: Answer a successful sign-in. json_login in security.yaml checks the email and
+     * password before this runs, and answers a failure itself (401 invalid_credentials,
+     * 429 too_many_attempts).
+     * Access: Anyone.
+     * Changes: json_login starts a signed-in session under a new ID.
+     * Implements: SYS-1, NFR-16, D-15
+     *
+     * @param Request $request JSON body with email and password.
+     *
+     * @return Response 204 with no body.
+     *
+     * @throws UnprocessableEntityHttpException If the body isn't sent as JSON.
+     */
     #[Route('/sessions', name: 'session_create', methods: ['POST'])]
     public function signIn(Request $request): Response
     {
@@ -73,6 +104,16 @@ final class AccountController
         return new Response(status: 204);
     }
 
+    /**
+     * Purpose: Sign the caller out.
+     * Access: Anyone; without a session there is nothing to end.
+     * Changes: Deletes the session row.
+     *
+     * @param Request               $request Carries the session cookie, if there is one.
+     * @param TokenStorageInterface $tokens  Holds the signed-in user for this request.
+     *
+     * @return Response 204 with no body, whether or not the caller was signed in.
+     */
     #[Route('/sessions', methods: ['DELETE'])]
     public function signOut(Request $request, TokenStorageInterface $tokens): Response
     {
