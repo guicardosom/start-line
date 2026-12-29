@@ -33,8 +33,8 @@ abstract class DatabaseTestCase extends WebTestCase
         }
 
         $tables = $this->db->fetchFirstColumn(
-            "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> ?",
-            ['doctrine_migration_versions'],
+            "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> :excluded",
+            ['excluded' => 'doctrine_migration_versions'],
         );
 
         if ([] === $tables) {

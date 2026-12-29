@@ -110,7 +110,7 @@ final class AccountApiTest extends DatabaseTestCase
         self::assertNotNull($this->userOfNextRequest());
 
         // There is no endpoint for this yet, so the row is changed directly.
-        $this->db->executeStatement('UPDATE accounts SET password_hash = ?', ['a-different-hash']);
+        $this->db->executeStatement('UPDATE accounts SET password_hash = :password_hash', ['password_hash' => 'a-different-hash']);
 
         self::assertNull($this->userOfNextRequest());
     }

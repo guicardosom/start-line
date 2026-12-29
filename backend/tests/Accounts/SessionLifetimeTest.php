@@ -53,7 +53,7 @@ final class SessionLifetimeTest extends DatabaseTestCase
 
     private function setExpiry(int $time): void
     {
-        $this->db->executeStatement('UPDATE sessions SET sess_lifetime = ?', [$time]);
+        $this->db->executeStatement('UPDATE sessions SET sess_lifetime = :sess_lifetime', ['sess_lifetime' => $time]);
     }
 
     private function assertExpiresInTwoHours(): void

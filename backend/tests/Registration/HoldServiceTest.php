@@ -59,9 +59,9 @@ final class HoldServiceTest extends DatabaseTestCase
     {
         $orderId = $this->start()->hold->orderId;
 
-        $this->db->executeStatement('UPDATE distances SET price_cents = 9900 WHERE id = ?', [$this->distanceId]);
+        $this->db->executeStatement('UPDATE distances SET price_cents = 9900 WHERE id = :id', ['id' => $this->distanceId]);
 
-        self::assertSame(4500, $this->db->fetchOne('SELECT price_cents FROM orders WHERE id = ?', [$orderId]));
+        self::assertSame(4500, $this->db->fetchOne('SELECT price_cents FROM orders WHERE id = :id', ['id' => $orderId]));
         self::assertSame(4500, $this->start()->hold->priceCents);
     }
 
@@ -189,7 +189,7 @@ final class HoldServiceTest extends DatabaseTestCase
     {
         $this->start();
         $this->holds->startHold($this->fixtures->account('other@example.com'), $this->distanceId);
-        $holdId = $this->db->fetchOne('SELECT id FROM holds WHERE account_id = ?', [$this->accountId]);
+        $holdId = $this->db->fetchOne('SELECT id FROM holds WHERE account_id = :account_id', ['account_id' => $this->accountId]);
         $this->clock->sleep(600);
 
         self::assertTrue($this->expirer->expire($holdId));
@@ -290,12 +290,12 @@ final class HoldServiceTest extends DatabaseTestCase
 
     private function spotsTaken(int $distanceId): int
     {
-        return $this->db->fetchOne('SELECT spots_taken FROM distances WHERE id = ?', [$distanceId]);
+        return $this->db->fetchOne('SELECT spots_taken FROM distances WHERE id = :id', ['id' => $distanceId]);
     }
 
     private function orderStatus(int $orderId): string
     {
-        return $this->db->fetchOne('SELECT status FROM orders WHERE id = ?', [$orderId]);
+        return $this->db->fetchOne('SELECT status FROM orders WHERE id = :id', ['id' => $orderId]);
     }
 
     /**

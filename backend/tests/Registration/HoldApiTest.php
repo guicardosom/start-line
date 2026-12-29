@@ -227,7 +227,7 @@ final class HoldApiTest extends DatabaseTestCase
         $holdId = $this->holdASpot()['holdId'];
 
         foreach (['used', 'expired'] as $status) {
-            $this->db->executeStatement('UPDATE holds SET status = ?', [$status]);
+            $this->db->executeStatement('UPDATE holds SET status = :status', ['status' => $status]);
 
             $this->release($holdId);
 
@@ -279,18 +279,18 @@ final class HoldApiTest extends DatabaseTestCase
 
     private function expireIn(string $interval): void
     {
-        $this->db->executeStatement('UPDATE holds SET expires_at = now() + CAST(? AS interval)', [$interval]);
+        $this->db->executeStatement('UPDATE holds SET expires_at = now() + CAST(:interval AS interval)', ['interval' => $interval]);
     }
 
     private function assertSpotsTaken(int $expected, ?int $distanceId = null): void
     {
-        self::assertSame($expected, $this->db->fetchOne('SELECT spots_taken FROM distances WHERE id = ?', [$distanceId ?? $this->distanceId]));
+        self::assertSame($expected, $this->db->fetchOne('SELECT spots_taken FROM distances WHERE id = :id', ['id' => $distanceId ?? $this->distanceId]));
     }
 
     private function signInAs(int $accountId, string $role = 'runner'): void
     {
         // Skips POST /sessions but goes through the same user provider on each request.
-        $hash = $this->db->fetchOne('SELECT password_hash FROM accounts WHERE id = ?', [$accountId]);
+        $hash = $this->db->fetchOne('SELECT password_hash FROM accounts WHERE id = :id', ['id' => $accountId]);
         $this->client->loginUser(new AccountUser($accountId, $hash, $role));
     }
 
@@ -304,7 +304,7 @@ final class HoldApiTest extends DatabaseTestCase
 
     private function closeRegistration(): void
     {
-        $this->db->executeStatement("UPDATE events SET closes_at = now() - interval '1 second' WHERE id = ?", [$this->eventId]);
+        $this->db->executeStatement("UPDATE events SET closes_at = now() - interval '1 second' WHERE id = :id", ['id' => $this->eventId]);
     }
 
     private function assertError(int $status, string $code): void

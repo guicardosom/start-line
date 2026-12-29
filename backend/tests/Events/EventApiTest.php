@@ -65,7 +65,7 @@ final class EventApiTest extends DatabaseTestCase
     {
         $eventId = $this->fixtures->event(['description' => 'A flat course.']);
         $distanceId = $this->fixtures->distance($eventId, capacity: 10, priceCents: 4500);
-        $this->db->executeStatement('UPDATE distances SET spots_taken = 4 WHERE id = ?', [$distanceId]);
+        $this->db->executeStatement('UPDATE distances SET spots_taken = 4 WHERE id = :id', ['id' => $distanceId]);
 
         $this->client->request('GET', '/events/'.$eventId);
 

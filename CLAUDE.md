@@ -60,7 +60,7 @@ PHP, Composer and k6 run in containers. Don't install them on my machine.
 | Indexes | `idx_{table}_{columns}` | `idx_users_email` |
 | Unique constraints | `uq_{table}_{columns}` | `uq_users_email` |
 | Foreign key constraints | `fk_{table}_{column}` | `fk_orders_user_id` |
-| Check constraints | `chk_{table}_{description}` | `chk_users_age_positive` |
+| Check constraints | `ck_{table}_{description}` | `ck_users_age_positive` |
 | Primary key constraints | `pk_{table}` | `pk_users` |
 | Sequences | `{table}_{column}_seq` | `users_id_seq` |
 | Enums | singular, `snake_case` | `order_status` |

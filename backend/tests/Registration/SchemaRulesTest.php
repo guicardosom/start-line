@@ -28,9 +28,9 @@ final class SchemaRulesTest extends DatabaseTestCase
         // DriverException is the parent of every database error, so the
         // constraint name is what proves the right rule refused.
         $this->expectException(DriverException::class);
-        $this->expectExceptionMessage('chk_distances_spots_within_capacity');
+        $this->expectExceptionMessage('ck_distances_spots_within_capacity');
 
-        $this->db->executeStatement('UPDATE distances SET spots_taken = capacity + 1 WHERE id = ?', [$distanceId]);
+        $this->db->executeStatement('UPDATE distances SET spots_taken = capacity + 1 WHERE id = :id', ['id' => $distanceId]);
     }
 
     public function testSpotsTakenCannotGoBelowZero(): void
@@ -38,9 +38,9 @@ final class SchemaRulesTest extends DatabaseTestCase
         $distanceId = $this->fixtures->distance($this->fixtures->event());
 
         $this->expectException(DriverException::class);
-        $this->expectExceptionMessage('chk_distances_spots_within_capacity');
+        $this->expectExceptionMessage('ck_distances_spots_within_capacity');
 
-        $this->db->executeStatement('UPDATE distances SET spots_taken = -1 WHERE id = ?', [$distanceId]);
+        $this->db->executeStatement('UPDATE distances SET spots_taken = -1 WHERE id = :id', ['id' => $distanceId]);
     }
 
     public function testAccountCannotHaveTwoActiveHolds(): void
@@ -63,7 +63,7 @@ final class SchemaRulesTest extends DatabaseTestCase
         $this->insertHold($accountId, $distanceId, 'expired');
         $this->insertHold($accountId, $distanceId, 'active');
 
-        self::assertSame(2, $this->db->fetchOne('SELECT count(*) FROM holds WHERE account_id = ?', [$accountId]));
+        self::assertSame(2, $this->db->fetchOne('SELECT count(*) FROM holds WHERE account_id = :account_id', ['account_id' => $accountId]));
     }
 
     public function testEmailIsUniqueIgnoringCase(): void
@@ -87,8 +87,8 @@ final class SchemaRulesTest extends DatabaseTestCase
         $this->expectExceptionMessage('fk_holds_order_id_account_id');
 
         $this->db->executeStatement(
-            "INSERT INTO holds (order_id, account_id, distance_id, status, expires_at) VALUES (?, ?, ?, 'active', now() + interval '10 minutes')",
-            [$orderId, $otherId, $distanceId],
+            "INSERT INTO holds (order_id, account_id, distance_id, status, expires_at) VALUES (:order_id, :account_id, :distance_id, 'active', now() + interval '10 minutes')",
+            ['order_id' => $orderId, 'account_id' => $otherId, 'distance_id' => $distanceId],
         );
     }
 
@@ -97,7 +97,7 @@ final class SchemaRulesTest extends DatabaseTestCase
         $accountId = $this->fixtures->account();
 
         $this->expectException(DriverException::class);
-        $this->expectExceptionMessage('chk_orders_price_not_negative');
+        $this->expectExceptionMessage('ck_orders_price_not_negative');
 
         $this->insertOrder($accountId, -1);
     }
@@ -105,8 +105,8 @@ final class SchemaRulesTest extends DatabaseTestCase
     private function insertOrder(int $accountId, int $priceCents): int
     {
         return $this->db->fetchOne(
-            "INSERT INTO orders (account_id, price_cents, status, created_at) VALUES (?, ?, 'open', now()) RETURNING id",
-            [$accountId, $priceCents],
+            "INSERT INTO orders (account_id, price_cents, status, created_at) VALUES (:account_id, :price_cents, 'open', now()) RETURNING id",
+            ['account_id' => $accountId, 'price_cents' => $priceCents],
         );
     }
 
@@ -115,8 +115,8 @@ final class SchemaRulesTest extends DatabaseTestCase
         $orderId = $this->insertOrder($accountId, 5000);
 
         $this->db->executeStatement(
-            "INSERT INTO holds (order_id, account_id, distance_id, status, expires_at) VALUES (?, ?, ?, ?, now() + interval '10 minutes')",
-            [$orderId, $accountId, $distanceId, $status],
+            "INSERT INTO holds (order_id, account_id, distance_id, status, expires_at) VALUES (:order_id, :account_id, :distance_id, :status, now() + interval '10 minutes')",
+            ['order_id' => $orderId, 'account_id' => $accountId, 'distance_id' => $distanceId, 'status' => $status],
         );
     }
 }

@@ -30,7 +30,7 @@ final class SchemaNamingTest extends DatabaseTestCase
         // Constraints by type, then the indexes that aren't behind a constraint.
         $names = $this->db->fetchAllAssociative(
             "SELECT t.relname AS table_name, c.conname AS name,
-                    CASE c.contype WHEN 'p' THEN 'pk' WHEN 'f' THEN 'fk' WHEN 'u' THEN 'uq' WHEN 'c' THEN 'chk' END AS prefix
+                    CASE c.contype WHEN 'p' THEN 'pk' WHEN 'f' THEN 'fk' WHEN 'u' THEN 'uq' WHEN 'c' THEN 'ck' END AS prefix
                FROM pg_constraint c
                JOIN pg_class t ON t.oid = c.conrelid
               WHERE c.connamespace = 'public'::regnamespace AND c.contype <> 'n' AND t.relname <> :ours

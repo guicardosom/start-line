@@ -59,7 +59,7 @@ final class WorkerTest extends DatabaseTestCase
         // The broken one is older, so it is tried first.
         $this->overdue($first, 2);
         $this->overdue($second, 1);
-        $this->db->executeStatement('UPDATE distances SET spots_taken = 0 WHERE id = ?', [$broken]);
+        $this->db->executeStatement('UPDATE distances SET spots_taken = 0 WHERE id = :id', ['id' => $broken]);
 
         self::assertSame(1, $this->expirer()->expireOverdue());
 
@@ -77,7 +77,7 @@ final class WorkerTest extends DatabaseTestCase
         $healthy = $this->fixtures->distance($eventId, capacity: 1000);
         $failing = $this->hold($broken, 'a@example.com');
         $this->overdue($failing, 2); // the oldest, so it is tried first
-        $this->db->executeStatement('UPDATE distances SET spots_taken = 0 WHERE id = ?', [$broken]);
+        $this->db->executeStatement('UPDATE distances SET spots_taken = 0 WHERE id = :id', ['id' => $broken]);
         $this->overdueHolds($healthy, 600);
 
         self::assertSame(600, $this->expirer()->expireOverdue());
@@ -93,7 +93,7 @@ final class WorkerTest extends DatabaseTestCase
         $healthy = $this->fixtures->distance($eventId);
         $this->overdueHolds($broken, 5); // all with the same expiry time
         self::assertSame(1, $this->db->fetchOne('SELECT count(DISTINCT expires_at) FROM holds'));
-        $this->db->executeStatement('UPDATE distances SET spots_taken = 0 WHERE id = ?', [$broken]);
+        $this->db->executeStatement('UPDATE distances SET spots_taken = 0 WHERE id = :id', ['id' => $broken]);
         $newer = $this->hold($healthy, 'a@example.com');
         $this->overdue($newer, 0);
 
@@ -178,7 +178,7 @@ final class WorkerTest extends DatabaseTestCase
         $distanceId = $this->fixtures->distance($this->fixtures->event());
         $holdId = $this->hold($distanceId, 'a@example.com');
         $this->overdue($holdId, 1);
-        $this->db->executeStatement('UPDATE distances SET spots_taken = 2 WHERE id = ?', [$distanceId]);
+        $this->db->executeStatement('UPDATE distances SET spots_taken = 2 WHERE id = :id', ['id' => $distanceId]);
         $log = new TestHandler();
         // The expiry job reads the clock first, so this makes its first run throw.
         $worker = $this->worker($this->ownConnection(), $log, function (): void {
@@ -212,7 +212,7 @@ final class WorkerTest extends DatabaseTestCase
 
         // Waits up to 5 seconds for it to be gone. If the worker already closed it, this
         // does nothing.
-        $this->db->fetchOne('SELECT pg_terminate_backend(?, 5000)', [$backend]);
+        $this->db->fetchOne('SELECT pg_terminate_backend(:pid, 5000)', ['pid' => $backend]);
         $second = $this->hold($distanceId, 'b@example.com');
         $this->overdue($second, 1);
 
@@ -235,7 +235,7 @@ final class WorkerTest extends DatabaseTestCase
         $workerDb = $this->ownConnection();
         $log = new TestHandler();
         $worker = $this->worker($workerDb, $log, function () use ($workerDb): void {
-            $this->db->fetchOne('SELECT pg_terminate_backend(?, 5000)', [$workerDb->fetchOne('SELECT pg_backend_pid()')]);
+            $this->db->fetchOne('SELECT pg_terminate_backend(:pid, 5000)', ['pid' => $workerDb->fetchOne('SELECT pg_backend_pid()')]);
         });
 
         $worker(new NullOutput(), rounds: 1);
@@ -250,7 +250,7 @@ final class WorkerTest extends DatabaseTestCase
     {
         $distanceId = $this->fixtures->distance($this->fixtures->event());
         $this->hold($distanceId, 'a@example.com');
-        $this->db->executeStatement('UPDATE distances SET spots_taken = spots_taken + 1 WHERE id = ?', [$distanceId]);
+        $this->db->executeStatement('UPDATE distances SET spots_taken = spots_taken + 1 WHERE id = :id', ['id' => $distanceId]);
 
         self::assertEquals([new CounterDifference($distanceId, 2, 1)], $this->counterCheck()->differences());
     }
@@ -277,7 +277,7 @@ final class WorkerTest extends DatabaseTestCase
 
         self::assertSame(0, $command->execute([]));
 
-        $this->db->executeStatement('UPDATE distances SET spots_taken = 1 WHERE id = ?', [$distanceId]);
+        $this->db->executeStatement('UPDATE distances SET spots_taken = 1 WHERE id = :id', ['id' => $distanceId]);
 
         self::assertSame(1, $command->execute([]));
         self::assertStringContainsString("Distance {$distanceId}: counter 1, actual 0", $command->getDisplay());
@@ -425,8 +425,8 @@ final class WorkerTest extends DatabaseTestCase
     private function overdue(int $holdId, int $minutes): void
     {
         $this->db->executeStatement(
-            'UPDATE holds SET expires_at = ? WHERE id = ?',
-            [(new \DateTimeImmutable("-{$minutes} minutes"))->format(\DATE_ATOM), $holdId],
+            'UPDATE holds SET expires_at = :expires_at WHERE id = :id',
+            ['expires_at' => (new \DateTimeImmutable("-{$minutes} minutes"))->format(\DATE_ATOM), 'id' => $holdId],
         );
     }
 
@@ -452,7 +452,7 @@ final class WorkerTest extends DatabaseTestCase
             SELECT id, account_id, :distance, 'active', now() - CAST(:age AS interval) FROM o",
             ['distance' => $distanceId, 'first' => $first, 'last' => $first + $count - 1, 'age' => $age],
         );
-        $this->db->executeStatement('UPDATE distances SET spots_taken = spots_taken + ? WHERE id = ?', [$count, $distanceId]);
+        $this->db->executeStatement('UPDATE distances SET spots_taken = spots_taken + :count WHERE id = :id', ['count' => $count, 'id' => $distanceId]);
     }
 
     /**
@@ -492,12 +492,12 @@ final class WorkerTest extends DatabaseTestCase
 
     private function holdStatus(int $holdId): string
     {
-        return $this->db->fetchOne('SELECT status FROM holds WHERE id = ?', [$holdId]);
+        return $this->db->fetchOne('SELECT status FROM holds WHERE id = :id', ['id' => $holdId]);
     }
 
     private function spotsTaken(int $distanceId): int
     {
-        return $this->db->fetchOne('SELECT spots_taken FROM distances WHERE id = ?', [$distanceId]);
+        return $this->db->fetchOne('SELECT spots_taken FROM distances WHERE id = :id', ['id' => $distanceId]);
     }
 
     private function expirer(): HoldExpirer
