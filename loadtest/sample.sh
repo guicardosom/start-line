@@ -4,7 +4,8 @@
 #   S time busy-ticks total-ticks swap-used-kB available-kB pages-swapped-out
 #   C time name cpu-microseconds memory-bytes inactive-file-bytes anon-bytes peak-bytes
 # Arguments: name=container-id for the containers that are already running.
-# A container that appears after this one started is reported as "k6".
+# The one container that appears after this one started is reported as "k6". A second one
+# would be mixed into its figures, so that ends the sampler, and run.sh fails the run.
 set -u
 root=/sys/fs/cgroup/docker
 
@@ -28,6 +29,7 @@ done
 self=$(sed 's#.*/##' /proc/self/cgroup)
 name[$self]=sampler
 
+k6_id=''
 while true; do
   now=$EPOCHREALTIME
   read -r _ user nice system idle iowait irq softirq steal _ < /proc/stat
@@ -50,6 +52,11 @@ while true; do
     label=${name[$id]:-}
     if [ -z "$label" ]; then
       if [ -n "${known[$id]:-}" ]; then continue; fi
+      if [ -n "$k6_id" ] && [ "$k6_id" != "$id" ]; then
+        echo "sample.sh: a second container started during the run, so the k6 figures can't be trusted." >&2
+        exit 1
+      fi
+      k6_id=$id
       label=k6
     fi
     # A container can disappear between two reads; skip that sample.

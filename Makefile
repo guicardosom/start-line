@@ -18,7 +18,7 @@ up: backend/.env.local
 # once and kept: the sign-in limiter refuses to work without one.
 .PHONY: backend/.env.local
 backend/.env.local:
-	@grep -qs '^APP_SECRET=.' $@ || { \
+	@grep -qs "^APP_SECRET=[\"']*[^\"'[:space:]]" $@ || { \
 		{ [ -z "$$(tail -c1 $@ 2>/dev/null)" ] || echo >> $@; } && \
 		echo "APP_SECRET=$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')" >> $@ && \
 		echo "Generated APP_SECRET in $@"; }

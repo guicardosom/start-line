@@ -393,7 +393,9 @@ final class WorkerTest extends DatabaseTestCase
         $distanceId = $this->fixtures->distance($this->fixtures->event());
         $holdId = $this->hold($distanceId, 'a@example.com');
         $this->overdue($holdId, 1);
-        $testUrl = preg_replace('~/app(?=\?|$)~', '/app_test', $_SERVER['DATABASE_URL']);
+        $testUrl = self::urlForDatabase($_SERVER['DATABASE_URL'], $this->db->getDatabase());
+        // The child must never be able to reach the development data.
+        self::assertStringEndsWith('_test', $this->db->getDatabase());
         $worker = new Process(['php', 'bin/console', 'app:worker', '--rounds=600'], env: [
             'APP_ENV' => 'dev',
             'APP_DEBUG' => '1',
@@ -410,6 +412,22 @@ final class WorkerTest extends DatabaseTestCase
         $memory = array_combine($matches[1], array_map(intval(...), $matches[2]));
         // The first rounds still load classes, so the comparison starts at 100.
         self::assertLessThan(256 * 1024, $memory[600] - $memory[100], $worker->getOutput());
+    }
+
+    public function testTheChildWorkersUrlNamesTheTestDatabaseWhateverDevelopmentUses(): void
+    {
+        foreach (['app', 'myapp', 'app_dev'] as $development) {
+            self::assertSame(
+                'postgresql://u:p@db:5432/app_test?serverVersion=18',
+                self::urlForDatabase("postgresql://u:p@db:5432/{$development}?serverVersion=18", 'app_test'),
+            );
+        }
+    }
+
+    private static function urlForDatabase(string $url, string $database): string
+    {
+        // The path is the database name, whatever it was; the query string stays.
+        return preg_replace('~^([^:]+://[^/]+/)[^?]*~', '${1}'.$database, $url);
     }
 
     /**

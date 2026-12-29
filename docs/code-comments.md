@@ -408,9 +408,9 @@ Use standardized markers to identify incomplete work or known problems.
 
 For issues requiring additional context:
 
-```nginx
-# FIXME: nginx answers a body over 1 MB with HTML, not the JSON error format.
-# See "Risks" in docs/design.md.
+```php
+// FIXME: An unknown email is answered faster than a wrong password, which shows whether
+// an account exists. See "Risks" in docs/design.md.
 ```
 
 ### 6.2 Rules

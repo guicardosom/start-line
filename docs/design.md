@@ -178,7 +178,7 @@ The React app talks to a JSON API. Paths are a first draft.
 | `GET /organizer/events/{id}/participants` | Organizer | Search participants, or export them as CSV |
 | `POST /organizer/registrations/{id}/cancel` | Organizer | Cancel and refund |
 
-Errors are JSON, `{"error": "<code>"}`: 401 `not_signed_in`, 403 `forbidden`, 404 `not_found`, 405 `method_not_allowed`, 422 `invalid_request` (including a body that can’t be read or isn’t JSON) and 500 `internal_error`, which hides the details and logs them.
+Errors are JSON, `{"error": "<code>"}`: 401 `not_signed_in`, 403 `forbidden`, 404 `not_found`, 405 `method_not_allowed`, 413 `payload_too_large` (a body over 1 MB, which nginx answers itself), 422 `invalid_request` (including a body that can’t be read or isn’t JSON) and 500 `internal_error`, which hides the details and logs them.
 
 `POST /accounts` returns 201, or 409 `email_taken`; emails are compared ignoring case, and passwords need at least 12 characters. `POST /sessions` returns 204, or 401 `invalid_credentials`, which doesn’t say whether the email or the password was wrong, or 429 `too_many_attempts` once a limit in NFR-16 is reached (then even the right password is refused until the minute is over).
 
@@ -242,7 +242,6 @@ k6 simulates the rush on the same computer: 5,000 signed-in runners compete for 
 | The counter drifts from the real rows | The counter check logs a difference | Fix the cause, then correct the counter |
 | The event page is read far more than it changes | Browse requests dominate database time | Cache it for a few seconds; the counter still decides who gets a spot |
 | Response time hints whether an email has an account: an unknown email is answered faster than a wrong password | Timing many sign-ins separates the two | Check a dummy password hash when the email is unknown. Handle later |
-| nginx answers request bodies over 1 MB itself, with HTML instead of the JSON error format | 413 responses in the nginx log | Give nginx a JSON error page for 413. Handle later |
 | Signup reveals whether an email has an account (409 `email_taken`), and `POST /accounts` has no rate limit while hashing a password on every request (about 0.28 s of CPU), so an anonymous client could use up the CPU and the PHP workers | Many signup requests; CPU and PHP workers busy | Limit it before any public demo |
 
 ## Diagrams in text form
