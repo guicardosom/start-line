@@ -279,6 +279,36 @@ final class WorkerTest extends DatabaseTestCase
         self::assertEquals([new CounterDifference($distanceId, 2, 1)], $this->counterCheck()->differences());
     }
 
+    public function testCounterCheckIsNotFooledByAHoldMadeWhileItRuns(): void
+    {
+        $distanceId = $this->fixtures->distance($this->fixtures->event());
+        $this->hold($distanceId, 'a@example.com');
+        // Commits a second hold, on the test's connection, after the check has read the
+        // counters and just before it counts the holds.
+        $db = new class($this->db->getParams(), $this->db->getDriver()) extends Connection {
+            public ?\Closure $beforeCountingHolds = null;
+
+            public function fetchAllKeyValue(string $query, array $params = [], array $types = []): array
+            {
+                if (str_contains($query, 'FROM holds')) {
+                    ($this->beforeCountingHolds)();
+                }
+
+                return parent::fetchAllKeyValue($query, $params, $types);
+            }
+        };
+        $added = 0;
+        $db->beforeCountingHolds = function () use ($distanceId, &$added): void {
+            $this->hold($distanceId, 'b@example.com');
+            ++$added;
+        };
+
+        $differences = (new CounterCheck($db, new SpotCounter($db)))->differences();
+
+        self::assertSame(1, $added, 'no hold was made during the check');
+        self::assertSame([], $differences);
+    }
+
     public function testCounterCheckIsCleanAfterHoldAndExpiry(): void
     {
         $distanceId = $this->fixtures->distance($this->fixtures->event());

@@ -19,7 +19,7 @@ final class AccountRepository
      * Concurrency: One INSERT, and the unique index uq_accounts_email allows each email once,
      * ignoring case.
      *
-     * @see \App\Tests\Registration\SchemaRulesTest::testEmailIsUniqueIgnoringCase()
+     * @see \App\Tests\Accounts\AccountConcurrencyTest::testParallelSignupsForOneEmailCreateOneAccount()
      *
      * @param string $passwordHash An already hashed password, never the plain one.
      *

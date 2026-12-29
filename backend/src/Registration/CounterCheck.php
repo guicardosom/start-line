@@ -25,6 +25,8 @@ final class CounterCheck
      * Concurrency: Call outside a transaction. It reads both counts in one REPEATABLE READ
      * transaction, so they are of the same moment.
      *
+     * @see \App\Tests\Registration\WorkerTest::testCounterCheckIsNotFooledByAHoldMadeWhileItRuns()
+     *
      * @return list<CounterDifference>
      */
     public function differences(): array
