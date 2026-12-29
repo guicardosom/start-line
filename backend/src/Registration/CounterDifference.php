@@ -3,7 +3,7 @@
 namespace App\Registration;
 
 /**
- * Purpose: A distance whose spots_taken ($counter) differs from its active holds ($actual).
+ * A distance whose spots_taken ($counter) differs from its active holds ($actual).
  */
 final class CounterDifference
 {

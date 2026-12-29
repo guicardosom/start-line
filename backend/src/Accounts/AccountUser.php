@@ -6,7 +6,7 @@ use Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
 
 /**
- * Purpose: The signed-in account. Symfony keeps a copy of it in the session.
+ * The signed-in account. Symfony keeps a copy of it in the session.
  */
 final class AccountUser implements UserInterface, PasswordAuthenticatedUserInterface
 {
@@ -18,8 +18,9 @@ final class AccountUser implements UserInterface, PasswordAuthenticatedUserInter
     }
 
     /**
-     * Security: The ID, not the email, because Symfony writes this value to its logs (NFR-11).
-     * It is not what people sign in with: AccountUserProvider looks them up by email.
+     * Returns the account ID, not the email people sign in with.
+     *
+     * Security: Symfony writes this value to its logs, so it must not be the email (NFR-11).
      */
     public function getUserIdentifier(): string
     {
@@ -39,7 +40,8 @@ final class AccountUser implements UserInterface, PasswordAuthenticatedUserInter
     }
 
     /**
-     * Purpose: Keep the password hash out of the session, storing a short checksum instead.
+     * Keeps the password hash out of the session, storing a short checksum instead.
+     *
      * Security: Symfony compares the checksum with the database on every request, so changing a
      * password still signs out other sessions.
      *
@@ -55,7 +57,7 @@ final class AccountUser implements UserInterface, PasswordAuthenticatedUserInter
     }
 
     /**
-     * Purpose: Do nothing. The interface requires it until Symfony 8.
+     * Does nothing. The interface requires it until Symfony 8.
      */
     #[\Deprecated]
     public function eraseCredentials(): void

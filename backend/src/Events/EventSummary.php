@@ -3,7 +3,7 @@
 namespace App\Events;
 
 /**
- * Purpose: One event in the public list. The property names are the JSON field names.
+ * One event in the public list. The property names are the JSON field names.
  */
 final readonly class EventSummary
 {

@@ -8,9 +8,10 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
- * Purpose: Rename tables, constraints and indexes to the naming rules in CLAUDE.md. Only
- * names change: no data is rewritten. Earlier migrations keep the old names, because they
- * have already run.
+ * Renames tables, constraints and indexes to the naming rules in CLAUDE.md.
+ *
+ * Only names change: no data is rewritten. Earlier migrations keep the old names, because
+ * they have already run.
  */
 final class Version20261229030000 extends AbstractMigration
 {

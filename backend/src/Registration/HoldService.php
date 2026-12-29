@@ -23,14 +23,17 @@ final class HoldService
     }
 
     /**
-     * Purpose: Hold a spot for 10 minutes. The order of the checks decides which answer wins;
-     * see "POST /holds" in docs/design.md.
-     * Changes: Adds an order and a hold and takes one spot. First expires the account's
-     * overdue holds.
-     * Concurrency: A repeat returns the same hold while it lasts. A unique index allows one
-     * active hold per account, even for parallel requests.
-     * Requires: Call outside a transaction.
-     * Implements: RUN-2, RUN-3, SYS-2, SYS-5
+     * Holds a spot for 10 minutes, after expiring the account's overdue holds (RUN-2, RUN-3,
+     * SYS-2, SYS-5).
+     *
+     * The order of the checks decides which answer wins: see "POST /holds" in docs/design.md.
+     *
+     * Concurrency: Call outside a transaction. A repeat returns the same hold while it lasts.
+     * The unique index uq_holds_account_id allows one active hold per account.
+     *
+     * Security: $accountId must come from the session, never from the request.
+     *
+     * @see \App\Tests\Registration\HoldConcurrencyTest::testSameRunnerInParallelGetsOneHold()
      */
     public function startHold(int $accountId, int $distanceId): HoldResult
     {
@@ -77,11 +80,15 @@ final class HoldService
     }
 
     /**
-     * Purpose: Give up the account's own active hold and return its spot at once. An overdue
-     * hold is expired instead.
-     * Concurrency: One transaction. Only one of several releases or an expiry can win.
-     * Requires: Call outside a transaction.
-     * Implements: RUN-9, D-16
+     * Gives up the account's own active hold and returns its spot at once (RUN-9, D-16).
+     *
+     * An overdue hold is expired instead.
+     *
+     * Concurrency: Call outside a transaction. Only one of several releases, or an expiry, can
+     * win.
+     *
+     * @see \App\Tests\Registration\HoldConcurrencyTest::testParallelReleasesReturnTheSpotOnce()
+     * @see \App\Tests\Registration\HoldConcurrencyTest::testReleaseRacingExpiryReturnsTheSpotOnce()
      */
     public function release(int $accountId, int $holdId): ReleaseOutcome
     {

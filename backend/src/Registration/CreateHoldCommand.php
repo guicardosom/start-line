@@ -8,7 +8,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\OutputInterface;
 
 /**
- * Purpose: Lets the concurrency tests start holds from separate processes.
+ * Lets the concurrency tests start holds from separate processes.
  */
 #[AsCommand(name: 'app:hold:create', description: 'Hold a spot for an account and print the outcome')]
 final class CreateHoldCommand

@@ -11,7 +11,7 @@ final class Fixtures
     }
 
     /**
-     * Purpose: The account can't sign in: its hash is not a real one.
+     * The account can't sign in: its hash is not a real one.
      */
     public function account(string $email = 'runner@example.com', string $role = 'runner'): int
     {
@@ -23,7 +23,7 @@ final class Fixtures
     }
 
     /**
-     * Purpose: By default published and open for registration now.
+     * By default published and open for registration now.
      *
      * @param array<string, mixed> $overrides Column => value.
      */

@@ -5,7 +5,7 @@ namespace App\Accounts;
 use Doctrine\DBAL\Connection;
 
 /**
- * Purpose: The accounts table. Other modules use this instead of querying it (NFR-14).
+ * The accounts table. Other modules use this instead of querying it (NFR-14).
  */
 final class AccountRepository
 {
@@ -14,11 +14,16 @@ final class AccountRepository
     }
 
     /**
-     * Concurrency: One statement, so of two requests for one email only one succeeds.
+     * Adds an account.
+     *
+     * Concurrency: One INSERT, and the unique index uq_accounts_email allows each email once,
+     * ignoring case.
+     *
+     * @see \App\Tests\Registration\SchemaRulesTest::testEmailIsUniqueIgnoringCase()
      *
      * @param string $passwordHash An already hashed password, never the plain one.
      *
-     * @return int|null The new ID, or null if the email is taken (ignoring case).
+     * @return int|null The new ID, or null if the email is taken.
      */
     public function create(string $email, string $passwordHash, string $role): ?int
     {

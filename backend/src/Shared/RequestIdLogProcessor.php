@@ -6,9 +6,9 @@ use Monolog\Attribute\AsMonologProcessor;
 use Monolog\LogRecord;
 
 /**
- * Purpose: Adds the request ID to log records. The attribute plugs it into every logger,
- * without configuration.
- * Implements: NFR-12
+ * Adds the request ID to log records (NFR-12).
+ *
+ * The attribute plugs it into every logger, without configuration.
  */
 #[AsMonologProcessor]
 final class RequestIdLogProcessor

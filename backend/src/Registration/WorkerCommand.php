@@ -10,11 +10,11 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\OutputInterface;
 
 /**
- * Purpose: The background worker. Unlike a web request under PHP-FPM, which starts from a
- * clean slate every time, this process lives for days: objects and database connections
- * stay until we drop them, nothing catches an exception for us, and code changes only apply
- * after a restart.
- * Implements: D-8
+ * The background worker (D-8).
+ *
+ * Unlike a web request under PHP-FPM, which starts from a clean slate every time, this
+ * process lives for days: objects and database connections stay until we drop them,
+ * nothing catches an exception for us, and code changes only apply after a restart.
  */
 #[AsCommand(name: 'app:worker', description: 'Run the background jobs until stopped')]
 final class WorkerCommand
@@ -33,8 +33,9 @@ final class WorkerCommand
     }
 
     /**
-     * Purpose: Expire holds every 10 seconds and check the counters every 60, until SIGTERM or
-     * SIGINT. With --rounds, run every job that many times without waiting, then exit.
+     * Expires holds every 10 seconds and checks the counters every 60, until SIGTERM or SIGINT.
+     *
+     * With --rounds, runs every job that many times without waiting, then exits.
      */
     public function __invoke(
         OutputInterface $output,
@@ -78,7 +79,7 @@ final class WorkerCommand
     }
 
     /**
-     * Purpose: The loop without its waiting, to check that a long-lived process doesn't grow.
+     * The loop without its waiting, to check that a long-lived process doesn't grow.
      */
     private function runRounds(int $rounds, OutputInterface $output): int
     {

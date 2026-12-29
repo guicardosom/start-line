@@ -5,8 +5,7 @@ namespace App\Events;
 use Doctrine\DBAL\Connection;
 
 /**
- * Purpose: Reads published events. Drafts are treated as if they didn't exist.
- * Implements: ORG-4
+ * Reads published events. Drafts are treated as if they didn't exist (ORG-4).
  */
 final class EventCatalog
 {
@@ -131,8 +130,10 @@ final class EventCatalog
     }
 
     /**
-     * Purpose: Convert a timestamptz to UTC. DBAL returns it as a string in the database
-     * session's time zone, such as "2027-01-01 23:00:00+09".
+     * Converts a timestamptz to UTC.
+     *
+     * DBAL returns it as a string in the database session's time zone, such as
+     * "2027-01-01 23:00:00+09".
      */
     private function utc(string $timestamp): \DateTimeImmutable
     {

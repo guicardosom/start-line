@@ -3,7 +3,7 @@
 namespace App\Registration;
 
 /**
- * Purpose: A hold as callers see it. The price is the one locked when the hold began.
+ * A hold as callers see it. The price is the one locked when the hold began.
  */
 final readonly class HoldView
 {

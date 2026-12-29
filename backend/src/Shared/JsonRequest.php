@@ -8,7 +8,9 @@ use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 final class JsonRequest
 {
     /**
-     * Security: Stops plain HTML forms on other sites from posting to JSON endpoints.
+     * Refuses a request that isn't sent as JSON.
+     *
+     * Security: This stops plain HTML forms on other sites from posting to JSON endpoints.
      *
      * @throws UnprocessableEntityHttpException If the content type isn't JSON.
      */

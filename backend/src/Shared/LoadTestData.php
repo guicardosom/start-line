@@ -9,8 +9,9 @@ use Doctrine\DBAL\Connection;
 use Symfony\Component\PasswordHasher\Hasher\PasswordHasherFactoryInterface;
 
 /**
- * Purpose: The known data a load test starts from: one open event with one distance, and
- * the runners. It goes through the modules' own classes, so it writes no SQL (NFR-14).
+ * The known data a load test starts from: one open event with one distance, and the runners.
+ *
+ * It goes through the modules' own classes, so it writes no SQL (NFR-14).
  */
 final class LoadTestData
 {
@@ -26,7 +27,7 @@ final class LoadTestData
     }
 
     /**
-     * Requires: An empty database.
+     * Adds that data to an empty database.
      *
      * @return array{eventId: int, distanceId: int, emails: list<string>}
      */

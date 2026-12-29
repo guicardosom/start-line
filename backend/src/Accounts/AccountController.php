@@ -27,8 +27,7 @@ final class AccountController
     }
 
     /**
-     * Purpose: Create a runner or organizer account.
-     * Access: Anyone, for either role.
+     * Creates a runner or organizer account. Anyone may, for either role.
      *
      * @return JsonResponse 201 with id, email and role, or 409 email_taken (ignoring case).
      *
@@ -71,10 +70,10 @@ final class AccountController
     }
 
     /**
-     * Purpose: Answer a successful sign-in. json_login in security.yaml checks the email and
-     * password before this runs, and answers a failure itself (401 invalid_credentials,
-     * 429 too_many_attempts).
-     * Implements: SYS-1, NFR-16, D-15
+     * Answers a successful sign-in (SYS-1, NFR-16, D-15).
+     *
+     * json_login in security.yaml checks the email and password before this runs, and answers a
+     * failure itself: 401 invalid_credentials or 429 too_many_attempts.
      */
     #[Route('/sessions', name: 'session_create', methods: ['POST'])]
     public function signIn(Request $request): Response
@@ -86,7 +85,7 @@ final class AccountController
     }
 
     /**
-     * Purpose: Delete the session. Answers 204 whether or not the caller was signed in.
+     * Deletes the session. Answers 204 whether or not the caller was signed in.
      */
     #[Route('/sessions', methods: ['DELETE'])]
     public function signOut(Request $request, TokenStorageInterface $tokens): Response

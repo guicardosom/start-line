@@ -7,8 +7,8 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\OutputInterface;
 
 /**
- * Purpose: One round of the worker's expiry job, so the concurrency tests can run it as its
- * own process.
+ * One round of the worker's expiry job, so the concurrency tests can run it as its own
+ * process.
  */
 #[AsCommand(name: 'app:hold:expire-overdue', description: 'Expire overdue holds once and print how many')]
 final class ExpireOverdueCommand

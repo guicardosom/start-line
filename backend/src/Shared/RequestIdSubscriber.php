@@ -9,8 +9,7 @@ use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * Purpose: Gives each request an ID, returned in X-Request-Id and added to its log lines.
- * Implements: NFR-12
+ * Gives each request an ID, returned in X-Request-Id and added to its log lines (NFR-12).
  */
 final class RequestIdSubscriber implements EventSubscriberInterface
 {

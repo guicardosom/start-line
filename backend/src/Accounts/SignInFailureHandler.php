@@ -9,7 +9,9 @@ use Symfony\Component\Security\Core\Exception\TooManyLoginAttemptsAuthentication
 use Symfony\Component\Security\Http\Authentication\AuthenticationFailureHandlerInterface;
 
 /**
- * Security: One answer for a wrong password and an unknown email.
+ * Answers a failed sign-in.
+ *
+ * Security: A wrong password and an unknown email get the same answer.
  */
 final class SignInFailureHandler implements AuthenticationFailureHandlerInterface
 {

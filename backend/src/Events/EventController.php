@@ -7,7 +7,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 
 /**
- * Access: Public: anyone can browse events.
+ * The public event endpoints: anyone can browse.
  */
 final class EventController
 {
@@ -22,8 +22,9 @@ final class EventController
     }
 
     /**
-     * Purpose: Show one published event; a draft is a 404. The route accepts at most 18 digits,
-     * which always fits in an int.
+     * Shows one published event; a draft is a 404.
+     *
+     * The route accepts at most 18 digits, which always fits in an int.
      */
     #[Route('/events/{id}', methods: ['GET'], requirements: ['id' => '\d{1,18}'])]
     public function show(int $id): JsonResponse

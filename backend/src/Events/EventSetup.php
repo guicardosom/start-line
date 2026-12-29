@@ -5,8 +5,9 @@ namespace App\Events;
 use Doctrine\DBAL\Connection;
 
 /**
- * Purpose: Creates events and distances. For now only the load test uses it; the
- * organizer endpoints come later.
+ * Creates events and distances.
+ *
+ * For now only the load test uses it; the organizer endpoints come later.
  */
 final class EventSetup
 {
@@ -15,7 +16,7 @@ final class EventSetup
     }
 
     /**
-     * Purpose: Add a published event in Toronto, dated a month after registration closes.
+     * Adds a published event in Toronto, dated a month after registration closes.
      */
     public function createPublishedEvent(int $organizerId, string $name, \DateTimeImmutable $opensAt, \DateTimeImmutable $closesAt): int
     {

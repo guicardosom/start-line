@@ -7,8 +7,8 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 /**
- * Purpose: Tests commit for real, so each one starts by emptying every table except the
- * migration history.
+ * Tests commit for real, so each one starts by emptying every table except the migration
+ * history.
  */
 abstract class DatabaseTestCase extends WebTestCase
 {

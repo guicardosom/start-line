@@ -3,8 +3,9 @@
 namespace App\Registration;
 
 /**
- * Purpose: What a request to hold a spot led to. A PHP enum case is a value on its own,
- * with no number behind it, unlike a C# enum.
+ * What a request to hold a spot led to.
+ *
+ * A PHP enum case is a value on its own, with no number behind it, unlike a C# enum.
  */
 enum HoldOutcome
 {

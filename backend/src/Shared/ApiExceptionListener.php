@@ -10,11 +10,11 @@ use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Component\Security\Core\Exception\AuthenticationException;
 
 /**
- * Purpose: Turns errors into {"error": "<code>"}.
+ * Turns errors into {"error": "<code>"}.
  *
- * The priority matters: Symfony's firewall handles security exceptions at 1 and its
- * error listener logs at 0, both before this; the HTML error page at -128 never runs
- * once a response is set here.
+ * The priority matters: Symfony's firewall handles security exceptions at 1 and its error
+ * listener logs at 0, both before this; the HTML error page at -128 never runs once a
+ * response is set here.
  */
 #[AsEventListener(priority: -64)]
 final class ApiExceptionListener

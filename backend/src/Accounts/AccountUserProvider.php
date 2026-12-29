@@ -15,7 +15,7 @@ final class AccountUserProvider implements UserProviderInterface
     }
 
     /**
-     * Purpose: Find the account signing in. The identifier is the email from the request.
+     * Finds the account signing in. The identifier is the email from the request.
      */
     public function loadUserByIdentifier(#[\SensitiveParameter] string $identifier): UserInterface
     {
@@ -27,8 +27,10 @@ final class AccountUserProvider implements UserProviderInterface
     }
 
     /**
-     * Purpose: Reload the signed-in user from the database. Under PHP-FPM no objects survive
-     * between requests, so Symfony calls this on each signed-in one.
+     * Reloads the signed-in user from the database.
+     *
+     * Under PHP-FPM no objects survive between requests, so Symfony calls this on each
+     * signed-in one.
      */
     public function refreshUser(UserInterface $user): UserInterface
     {

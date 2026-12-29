@@ -8,7 +8,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\OutputInterface;
 
 /**
- * Purpose: Lets the concurrency tests release holds from separate processes.
+ * Lets the concurrency tests release holds from separate processes.
  */
 #[AsCommand(name: 'app:hold:release', description: 'Release a hold for an account and print the outcome')]
 final class ReleaseHoldCommand

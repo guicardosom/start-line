@@ -14,7 +14,7 @@ use Symfony\Component\Security\Http\Attribute\CurrentUser;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 /**
- * Access: Signed-in runners. Not signed in gives 401, another role 403.
+ * The hold endpoints, for signed-in runners. Not signed in gives 401, another role 403.
  */
 #[IsGranted('ROLE_RUNNER')]
 final class HoldController
@@ -24,8 +24,9 @@ final class HoldController
     }
 
     /**
+     * Holds a spot for the signed-in runner (RUN-2, RUN-3, RUN-8, SYS-2).
+     *
      * Security: The account always comes from the session, never from the body.
-     * Implements: RUN-2, RUN-3, RUN-8, SYS-2
      *
      * @return JsonResponse 201 with the new hold, 200 with the existing one, or 409 sold_out,
      *                      registration_closed or hold_exists.
@@ -58,8 +59,7 @@ final class HoldController
     }
 
     /**
-     * Access: Own holds only; others get 404.
-     * Implements: RUN-9, D-16
+     * Gives up the runner's own hold; anyone else's is a 404 (RUN-9, D-16).
      *
      * @return Response 204, or 409 hold_not_active if the hold already ended.
      */

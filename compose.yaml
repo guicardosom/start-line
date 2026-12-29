@@ -23,6 +23,8 @@ services:
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     volumes:
       - ./backend:/app
+      # For the test that checks the IDs cited in comments.
+      - ./docs:/docs:ro
     depends_on:
       db:
         condition: service_healthy

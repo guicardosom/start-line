@@ -9,9 +9,8 @@ use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 
 /**
- * Purpose: Ends overdue holds and returns their spots. The hold and its order become
- * expired.
- * Implements: SYS-3, NFR-7
+ * Ends overdue holds and returns their spots. The hold and its order become expired
+ * (SYS-3, NFR-7).
  */
 final class HoldExpirer
 {
@@ -24,8 +23,12 @@ final class HoldExpirer
     }
 
     /**
-     * Changes: Marks the hold and its order expired and releases the spot.
-     * Concurrency: One transaction. Safe to repeat: only one caller can expire a hold.
+     * Expires one hold and releases its spot.
+     *
+     * Concurrency: One transaction. Safe to repeat: the UPDATE checks the status, so only one
+     * caller can end a hold.
+     *
+     * @see \App\Tests\Registration\HoldConcurrencyTest::testReleaseRacingExpiryReturnsTheSpotOnce()
      *
      * @return bool False if the hold isn't overdue or active.
      */
@@ -63,9 +66,13 @@ final class HoldExpirer
     }
 
     /**
-     * Purpose: Expire every hold that is overdue when the call starts, oldest first. One that
-     * fails is logged and left for the next call.
-     * Concurrency: Each hold has its own transaction.
+     * Expires every hold that is overdue when the call starts, oldest first.
+     *
+     * One that fails is logged and left for the next call.
+     *
+     * Concurrency: Each hold has its own transaction, so one failure doesn't undo the others.
+     *
+     * @see \App\Tests\Registration\WorkerTest::testOneFailureDoesNotStopTheRest()
      *
      * @param (\Closure(): bool)|null $shouldStop Asked before each hold; true ends the call early.
      *
@@ -125,7 +132,9 @@ final class HoldExpirer
     }
 
     /**
-     * Requires: Call outside a transaction: each hold is expired in its own.
+     * Expires one account's overdue holds now, without waiting for the worker.
+     *
+     * Concurrency: Call outside a transaction: each hold is expired in its own.
      */
     public function expireOverdueForAccount(int $accountId): void
     {

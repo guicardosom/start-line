@@ -5,7 +5,7 @@ namespace App\Shared;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
- * Purpose: Signs the runners in over HTTP, so the rush itself does no password hashing.
+ * Signs the runners in over HTTP, so the rush itself does no password hashing.
  */
 final class LoadTestSignIn
 {

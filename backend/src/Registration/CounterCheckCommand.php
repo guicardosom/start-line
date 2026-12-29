@@ -7,7 +7,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\OutputInterface;
 
 /**
- * Purpose: The counter check as a command. Exit code 1 means there is a difference.
+ * The counter check as a command. Exit code 1 means there is a difference.
  */
 #[AsCommand(name: 'app:counter:check', description: 'Compare spots_taken with the active holds')]
 final class CounterCheckCommand

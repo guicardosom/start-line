@@ -10,7 +10,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 /**
- * Purpose: Empties the load test database, fills it with known data and signs the runners in.
+ * Empties the load test database, fills it with known data and signs the runners in.
  */
 #[AsCommand(name: 'app:loadtest:prepare', description: 'Reset the load test database and sign in the runners')]
 final class LoadTestPrepareCommand
@@ -25,8 +25,9 @@ final class LoadTestPrepareCommand
     }
 
     /**
+     * Empties the database, adds the test data and sessions, and writes the sessions file.
+     *
      * Security: Refuses unless APP_ENV is loadtest and the database name ends in _loadtest.
-     * Changes: Empties the database, adds the test data and sessions, and writes the sessions file.
      */
     public function __invoke(
         OutputInterface $output,
@@ -99,8 +100,8 @@ final class LoadTestPrepareCommand
     }
 
     /**
-     * Purpose: Touching other modules' tables is a deliberate exception to NFR-14, for a
-     * throwaway database.
+     * Touching other modules' tables is a deliberate exception to NFR-14, for a throwaway
+     * database.
      */
     private function emptyDatabase(): void
     {

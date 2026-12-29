@@ -3,7 +3,7 @@
 namespace App\Events;
 
 /**
- * Purpose: What Registration needs to know about a distance before holding a spot in it.
+ * What Registration needs to know about a distance before holding a spot in it.
  */
 final readonly class DistanceForHold
 {

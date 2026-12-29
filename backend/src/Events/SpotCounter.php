@@ -5,8 +5,7 @@ namespace App\Events;
 use Doctrine\DBAL\Connection;
 
 /**
- * Purpose: The only application code that changes distances.spots_taken.
- * Implements: NFR-1, D-6
+ * The only application code that changes distances.spots_taken (NFR-1, D-6).
  */
 final class SpotCounter
 {
@@ -15,8 +14,13 @@ final class SpotCounter
     }
 
     /**
-     * Concurrency: Runs in the caller's transaction, if any, and keeps the distance row locked
-     * until that ends.
+     * Takes one spot, if one is left.
+     *
+     * Concurrency: One UPDATE checks and adds, so two requests can't both take the last spot.
+     * The row stays locked until the caller's transaction, if any, ends. The database also
+     * enforces the limit (ck_distances_spots_within_capacity).
+     *
+     * @see \App\Tests\Registration\HoldConcurrencyTest::testParallelRunnersNeverOversell()
      *
      * @return bool False if sold out, or if there is no such distance.
      */
@@ -36,7 +40,9 @@ final class SpotCounter
     }
 
     /**
-     * Requires: The hold being ended in the same transaction is what counted the spot.
+     * Returns one spot.
+     *
+     * Call it in the transaction that ends the hold which counted the spot.
      *
      * @throws \LogicException If there was no spot to release.
      */

@@ -6,10 +6,10 @@ use App\Events\SpotCounter;
 use Doctrine\DBAL\Connection;
 
 /**
- * Purpose: Compares each distance's counter with the holds it should be counting. It reports
- * differences and doesn't repair them. Only active holds are counted: confirmed
+ * Compares each distance's counter with the holds it should be counting (D-6).
+ *
+ * It reports differences and doesn't repair them. Only active holds are counted: confirmed
  * registrations (NFR-1) don't exist yet.
- * Implements: D-6
  */
 final class CounterCheck
 {
@@ -20,8 +20,10 @@ final class CounterCheck
     }
 
     /**
-     * Concurrency: One REPEATABLE READ transaction, so both counts are of the same moment.
-     * Requires: Call outside a transaction.
+     * Finds the distances whose counter is wrong.
+     *
+     * Concurrency: Call outside a transaction. It reads both counts in one REPEATABLE READ
+     * transaction, so they are of the same moment.
      *
      * @return list<CounterDifference>
      */

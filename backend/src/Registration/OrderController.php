@@ -17,7 +17,7 @@ final class OrderController
     }
 
     /**
-     * Access: Signed-in runner, own orders only; others get 404 (NFR-10).
+     * Shows the signed-in runner one of their orders; anyone else's is a 404 (NFR-10).
      */
     #[Route('/orders/{id}', methods: ['GET'], requirements: ['id' => '\d{1,18}'])]
     public function show(int $id, #[CurrentUser] AccountUser $user): JsonResponse

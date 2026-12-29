@@ -11,6 +11,8 @@ final class OrderReader
     }
 
     /**
+     * Reads an order with its hold.
+     *
      * Security: The owner is part of the query (NFR-10).
      *
      * @return array{id: int, status: string, priceCents: int, hold: array{holdId: int, distanceId: int, status: string, expiresAt: string}}|null
