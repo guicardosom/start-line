@@ -51,11 +51,22 @@ PHP, Composer and k6 run in containers. Don't install them on my machine.
 
 ## SQL naming and layout
 
-- Keywords uppercase; tables and columns `snake_case`.
-- Table names are plural: `accounts`, `events`, `holds`, `orders`.
-- Constraints and indexes are always named, as `<prefix>_<table>_<columns>`,
-  with every column it covers: `pk_holds_id`, `fk_holds_order_id_account_id`,
-  `uq_accounts_email`, `ck_distances_spots_taken_capacity`, `ix_holds_expires_at`.
+| Element | Convention | Example |
+|---|---|---|
+| Tables | plural, `snake_case` | `users`, `orders` |
+| Columns | singular, `snake_case` | `first_name`, `created_at` |
+| Primary key columns | `id` | `id` |
+| Foreign key columns | `{referenced_table_singular}_id` | `user_id` |
+| Indexes | `idx_{table}_{columns}` | `idx_users_email` |
+| Unique constraints | `uq_{table}_{columns}` | `uq_users_email` |
+| Foreign key constraints | `fk_{table}_{column}` | `fk_orders_user_id` |
+| Check constraints | `chk_{table}_{description}` | `chk_users_age_positive` |
+| Primary key constraints | `pk_{table}` | `pk_users` |
+| Sequences | `{table}_{column}_seq` | `users_id_seq` |
+| Enums | singular, `snake_case` | `order_status` |
+| Views | descriptive, `snake_case` | `active_users` |
+
+- Keywords uppercase. Constraints and indexes are always named.
 - Query parameters are named (`:id`), not positional (`?`).
 - Keywords are right-aligned, so the values line up:
 
