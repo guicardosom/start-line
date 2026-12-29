@@ -57,7 +57,7 @@ the database also keeps the counter between 0 and the capacity.
 | Runners arrive over | p95 event page | p95 hold | Failed requests | Spots held |
 | --- | --- | --- | --- | --- |
 | 60 s (the requirement) | about 10 ms | about 21 ms | 0% | 500 |
-| 5 s (stress) | 7 to 8 s | 9 to 10 s | 0% | 500 |
+| 5 s (stress) | 7.1 to 7.8 s | 8.7 to 9.5 s | 0% | 500 |
 
 The target is a p95 within 1 s, so the 5 s rush misses it: the machine runs out of
 CPU. These are three runs of each on one computer that also ran the load
