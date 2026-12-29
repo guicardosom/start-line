@@ -15,6 +15,57 @@ releasing a spot, hold expiry by a background worker, and a load test.
 Not built yet: payments, registrations, emails, the organizer API and the React
 front end. There is no API for creating events yet, so a fresh install has none.
 
+## How overselling is prevented
+
+Each distance has a `spots_taken` counter. A hold request creates the order and the
+hold, then raises the counter, all in one transaction:
+
+```mermaid
+sequenceDiagram
+    participant R as Runner
+    participant A as App
+    participant D as PostgreSQL
+    R->>A: POST /holds
+    A->>D: BEGIN, insert order and hold
+    A->>D: UPDATE distances SET spots_taken + 1<br/>WHERE spots_taken < capacity
+    alt 1 row changed
+        A->>D: COMMIT
+        A-->>R: 201, spot held for 10 minutes
+    else 0 rows changed
+        A->>D: ROLLBACK
+        A-->>R: 409 sold_out
+    end
+```
+
+Updates to the same row take turns, and each one checks the condition against the
+latest count, so two runners can't both take the last spot. A check constraint in
+the database also keeps the counter between 0 and the capacity.
+
+## Key decisions
+
+| Decision | What it gives | What it costs |
+| --- | --- | --- |
+| One counter per distance ([D-6](docs/decisions.md)) | Simple, and capacity is one number | Runners take turns on one row, and the count can drift, so the worker checks it |
+| Hold a spot for 10 minutes, then pay ([D-5](docs/decisions.md)); payment isn't built yet | Nobody is charged for a sold-out spot | Abandoned checkouts block spots, and holds need expiry logic |
+| Modular monolith ([D-1](docs/decisions.md)) | One transaction can span modules | Modules can't be scaled or deployed separately |
+| No cache until a measurement calls for one ([D-13](docs/decisions.md)) | Less to build and keep correct | Every page view reaches the database |
+
+## Load test results
+
+5,000 runners competing for 500 spots, measured on Dec 28, 2026:
+
+| Runners arrive over | p95 event page | p95 hold | Failed requests | Spots held |
+| --- | --- | --- | --- | --- |
+| 60 s (the requirement) | about 10 ms | about 21 ms | 0% | 500 |
+| 5 s (stress) | 7 to 8 s | 9 to 10 s | 0% | 500 |
+
+The target is a p95 within 1 s, so the 5 s rush misses it: the machine runs out of
+CPU. These are three runs of each on one computer that also ran the load
+generator, with runners signed in beforehand. The 60 s runs used 20 PHP workers
+and the 5 s runs 60. They compare versions of this project and don't show
+production capacity. Details are in
+[the follow-up run](loadtest/results/2026-12-28-followup.md).
+
 ## Stack
 
 PHP 8.5, Symfony 7.4, PostgreSQL 18 (Doctrine DBAL and Migrations, no ORM), nginx
