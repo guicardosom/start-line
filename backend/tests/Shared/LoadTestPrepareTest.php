@@ -106,6 +106,13 @@ final class LoadTestPrepareTest extends DatabaseTestCase
         (new LoadTestSignIn($http))->signIn('http://nginx', ['runner-1@loadtest.example'], 'a password');
     }
 
+    public function testACookieFileThatCannotBeWrittenFailsLoudly(): void
+    {
+        $this->expectExceptionMessage('Could not write /no/such/folder/sessions.json');
+
+        LoadTestPrepareCommand::writeSessionsFile('/no/such/folder/sessions.json', ['cookies' => []]);
+    }
+
     private function data(): LoadTestData
     {
         return new LoadTestData(

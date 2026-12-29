@@ -32,19 +32,19 @@ export const options = {
       rate: RUNNERS,
       timeUnit: `${ARRIVAL_SECONDS}s`,
       duration: `${ARRIVAL_SECONDS}s`,
-      // All of them exist before the rush: k6 can't create them fast enough
-      // during a short one, and would leave runners out.
-      preAllocatedVUs: 5000,
-      maxVUs: 5000,
+      // One virtual user per runner, all created before the rush: k6 can't create
+      // them fast enough during a short one, and would leave runners out.
+      preAllocatedVUs: RUNNERS,
+      maxVUs: RUNNERS,
     },
   },
   thresholds: {
     'http_req_duration{name:event}': ['p(95)<1000'],
     'http_req_duration{name:hold}': ['p(95)<1000'],
     http_req_failed: ['rate<0.01'],
-    holds_created: [`count==${SPOTS}`],
+    holds_created: [`count==${Math.min(RUNNERS, SPOTS)}`],
     // Everyone else must be told "sold out": a 409 for another reason doesn't count.
-    sold_out: [`count>=${RUNNERS - SPOTS}`],
+    sold_out: [`count>=${Math.max(RUNNERS - SPOTS, 0)}`],
     dropped_iterations: ['count==0'],
   },
 };

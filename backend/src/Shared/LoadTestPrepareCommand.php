@@ -60,11 +60,11 @@ final class LoadTestPrepareCommand
             throw new \RuntimeException('Expected a different session cookie for every runner.');
         }
 
-        file_put_contents($sessionsFile, json_encode([
+        self::writeSessionsFile($sessionsFile, [
             'eventId' => $created['eventId'],
             'distanceId' => $created['distanceId'],
             'cookies' => $cookies,
-        ], \JSON_THROW_ON_ERROR));
+        ]);
 
         $output->writeln(sprintf('Signed in %d runners. Rows in %s:', \count($cookies), $database));
         foreach ($this->tables() as $table) {
@@ -73,6 +73,18 @@ final class LoadTestPrepareCommand
         }
 
         return Command::SUCCESS;
+    }
+
+    /**
+     * @param array<string, mixed> $sessions
+     */
+    public static function writeSessionsFile(string $file, array $sessions): void
+    {
+        // Unlike File.WriteAllText in .NET this doesn't throw: it warns and returns
+        // false, and k6 would then use the previous run's cookies.
+        if (false === @file_put_contents($file, json_encode($sessions, \JSON_THROW_ON_ERROR))) {
+            throw new \RuntimeException('Could not write '.$file);
+        }
     }
 
     /**

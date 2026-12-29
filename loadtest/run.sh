@@ -145,7 +145,7 @@ rush_end=$(sed -n 's/.*rush-end \([0-9]*\).*/\1/p' "$OUT/k6.txt" | head -1)
   awk -v start="${rush_start%???}.${rush_start: -3}" -v end="${rush_end%???}.${rush_end: -3}" \
     -f loadtest/sample-summary.awk "$OUT/resources.txt"
   grep -E '^ +(iterations|dropped_iterations|vus|vus_max|http_reqs)\.' "$OUT/k6.txt"
-} | tee "$OUT/resources-summary.txt"
+} | tee "$OUT/resources-summary.txt" || true # a k6 that crashed must not skip the counter check
 
 check_status=0
 console app:counter:check | tee "$OUT/counter-check.txt" || check_status=$?
