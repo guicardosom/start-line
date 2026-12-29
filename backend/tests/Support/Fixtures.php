@@ -65,7 +65,11 @@ final class Fixtures
         // Column names can't be bound parameters, so they are quoted instead.
         $columns = array_map($this->db->quoteSingleIdentifier(...), array_keys($values));
         $sql = sprintf(
-            'INSERT INTO %s (%s) VALUES (%s) RETURNING id',
+            <<<'SQL'
+                INSERT INTO %s (%s)
+                VALUES (%s)
+                RETURNING id
+                SQL,
             $this->db->quoteSingleIdentifier($table),
             implode(', ', $columns),
             implode(', ', array_fill(0, count($values), '?')),

@@ -59,9 +59,17 @@ final class HoldServiceTest extends DatabaseTestCase
     {
         $orderId = $this->start()->hold->orderId;
 
-        $this->db->executeStatement('UPDATE distances SET price_cents = 9900 WHERE id = :id', ['id' => $this->distanceId]);
+        $this->db->executeStatement(<<<'SQL'
+            UPDATE distances
+               SET price_cents = 9900
+             WHERE id = :id
+            SQL, ['id' => $this->distanceId]);
 
-        self::assertSame(4500, $this->db->fetchOne('SELECT price_cents FROM orders WHERE id = :id', ['id' => $orderId]));
+        self::assertSame(4500, $this->db->fetchOne(<<<'SQL'
+            SELECT price_cents
+              FROM orders
+             WHERE id = :id
+            SQL, ['id' => $orderId]));
         self::assertSame(4500, $this->start()->hold->priceCents);
     }
 
@@ -189,7 +197,11 @@ final class HoldServiceTest extends DatabaseTestCase
     {
         $this->start();
         $this->holds->startHold($this->fixtures->account('other@example.com'), $this->distanceId);
-        $holdId = $this->db->fetchOne('SELECT id FROM holds WHERE account_id = :account_id', ['account_id' => $this->accountId]);
+        $holdId = $this->db->fetchOne(<<<'SQL'
+            SELECT id
+              FROM holds
+             WHERE account_id = :account_id
+            SQL, ['account_id' => $this->accountId]);
         $this->clock->sleep(600);
 
         self::assertTrue($this->expirer->expire($holdId));
@@ -200,7 +212,10 @@ final class HoldServiceTest extends DatabaseTestCase
     public function testHoldIsNotExpiredBeforeItsTime(): void
     {
         $this->start();
-        $holdId = $this->db->fetchOne('SELECT id FROM holds');
+        $holdId = $this->db->fetchOne(<<<'SQL'
+            SELECT id
+              FROM holds
+            SQL);
         $this->clock->sleep(599);
 
         self::assertFalse($this->expirer->expire($holdId));
@@ -213,7 +228,10 @@ final class HoldServiceTest extends DatabaseTestCase
         $this->clock->sleep(600);
 
         self::assertSame(ReleaseOutcome::NotActive, $this->holds->release($this->accountId, $holdId));
-        self::assertSame('expired', $this->db->fetchOne('SELECT status FROM holds'));
+        self::assertSame('expired', $this->db->fetchOne(<<<'SQL'
+            SELECT status
+              FROM holds
+            SQL));
         self::assertSame(0, $this->spotsTaken($this->distanceId));
     }
 
@@ -290,12 +308,20 @@ final class HoldServiceTest extends DatabaseTestCase
 
     private function spotsTaken(int $distanceId): int
     {
-        return $this->db->fetchOne('SELECT spots_taken FROM distances WHERE id = :id', ['id' => $distanceId]);
+        return $this->db->fetchOne(<<<'SQL'
+            SELECT spots_taken
+              FROM distances
+             WHERE id = :id
+            SQL, ['id' => $distanceId]);
     }
 
     private function orderStatus(int $orderId): string
     {
-        return $this->db->fetchOne('SELECT status FROM orders WHERE id = :id', ['id' => $orderId]);
+        return $this->db->fetchOne(<<<'SQL'
+            SELECT status
+              FROM orders
+             WHERE id = :id
+            SQL, ['id' => $orderId]);
     }
 
     /**
@@ -303,12 +329,22 @@ final class HoldServiceTest extends DatabaseTestCase
      */
     private function holdRows(): array
     {
-        return $this->db->fetchAllAssociative('SELECT * FROM holds ORDER BY id');
+        return $this->db->fetchAllAssociative(<<<'SQL'
+            SELECT *
+              FROM holds
+             ORDER BY id
+            SQL);
     }
 
     private function assertNoRows(): void
     {
-        self::assertSame(0, $this->db->fetchOne('SELECT count(*) FROM orders'));
-        self::assertSame(0, $this->db->fetchOne('SELECT count(*) FROM holds'));
+        self::assertSame(0, $this->db->fetchOne(<<<'SQL'
+            SELECT count(*)
+              FROM orders
+            SQL));
+        self::assertSame(0, $this->db->fetchOne(<<<'SQL'
+            SELECT count(*)
+              FROM holds
+            SQL));
     }
 }

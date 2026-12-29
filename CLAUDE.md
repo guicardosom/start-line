@@ -81,7 +81,8 @@ PHP, Composer and k6 run in containers. Don't install them on my machine.
 - `sessions` and `cache_items` keep the table and column names Symfony expects.
 - Exception: `events.organizer_id` references `accounts` but is named for the
   account's role.
-- Some queries written before these rules still use `?` or the old layout.
+- A query with only one clause, such as `SELECT current_database()`, stays on
+  one line.
 
 ## Done means
 

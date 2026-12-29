@@ -26,7 +26,10 @@ final class LoadTestPrepareTest extends DatabaseTestCase
 
         self::assertSame(1, $command($output, runners: 1, spots: 1));
         self::assertStringContainsString('APP_ENV=loadtest', $output->fetch());
-        self::assertSame(1, $this->db->fetchOne('SELECT count(*) FROM accounts'));
+        self::assertSame(1, $this->db->fetchOne(<<<'SQL'
+            SELECT count(*)
+              FROM accounts
+            SQL));
     }
 
     public function testRefusesToEmptyADatabaseThatIsNotForLoadTests(): void
@@ -42,7 +45,10 @@ final class LoadTestPrepareTest extends DatabaseTestCase
 
         self::assertSame(1, $command($output, runners: 1, spots: 1));
         self::assertStringContainsString('_loadtest', $output->fetch());
-        self::assertSame(1, $this->db->fetchOne('SELECT count(*) FROM accounts'));
+        self::assertSame(1, $this->db->fetchOne(<<<'SQL'
+            SELECT count(*)
+              FROM accounts
+            SQL));
     }
 
     public function testCreatesOnePublishedEventAndRunnersWhoCanSignIn(): void

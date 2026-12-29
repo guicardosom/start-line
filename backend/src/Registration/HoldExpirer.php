@@ -27,9 +27,14 @@ final class HoldExpirer
         return $this->db->transactional(function () use ($holdId): bool {
             // Checking the status in the UPDATE itself means only one caller can win.
             $hold = $this->db->fetchAssociative(
-                "UPDATE holds SET status = 'expired'
-                 WHERE id = :id AND status = 'active' AND expires_at <= :now
-                 RETURNING order_id, distance_id",
+                <<<'SQL'
+                    UPDATE holds
+                       SET status = 'expired'
+                     WHERE id = :id
+                       AND status = 'active'
+                       AND expires_at <= :now
+                    RETURNING order_id, distance_id
+                    SQL,
                 ['id' => $holdId, 'now' => $this->clock->now()->format('Y-m-d\TH:i:s.uP')],
             );
 
@@ -37,7 +42,11 @@ final class HoldExpirer
                 return false;
             }
 
-            $this->db->executeStatement("UPDATE orders SET status = 'expired' WHERE id = :id", ['id' => $hold['order_id']]);
+            $this->db->executeStatement(<<<'SQL'
+                UPDATE orders
+                   SET status = 'expired'
+                 WHERE id = :id
+                SQL, ['id' => $hold['order_id']]);
             // Last, so the busy distance row is locked as briefly as possible.
             $this->spots->releaseSpot($hold['distance_id']);
 
@@ -64,11 +73,15 @@ final class HoldExpirer
 
         do {
             $holds = $this->db->fetchAllAssociative(
-                "SELECT id, expires_at FROM holds
-                 WHERE status = 'active' AND expires_at <= :cutoff
-                   AND (expires_at, id) > (:after_expiry, :after_id)
-                 ORDER BY expires_at, id
-                 LIMIT :limit",
+                <<<'SQL'
+                    SELECT id, expires_at
+                      FROM holds
+                     WHERE status = 'active'
+                       AND expires_at <= :cutoff
+                       AND (expires_at, id) > (:after_expiry, :after_id)
+                     ORDER BY expires_at, id
+                     LIMIT :limit
+                    SQL,
                 ['cutoff' => $cutoff, 'after_expiry' => $afterExpiry, 'after_id' => $afterId, 'limit' => $batchSize],
                 ['limit' => ParameterType::INTEGER],
             );
@@ -100,7 +113,13 @@ final class HoldExpirer
     public function expireOverdueForAccount(int $accountId): void
     {
         $holdIds = $this->db->fetchFirstColumn(
-            "SELECT id FROM holds WHERE account_id = :account AND status = 'active' AND expires_at <= :now",
+            <<<'SQL'
+                SELECT id
+                  FROM holds
+                 WHERE account_id = :account
+                   AND status = 'active'
+                   AND expires_at <= :now
+                SQL,
             ['account' => $accountId, 'now' => $this->clock->now()->format('Y-m-d\TH:i:s.uP')],
         );
 

@@ -53,12 +53,18 @@ final class SessionLifetimeTest extends DatabaseTestCase
 
     private function setExpiry(int $time): void
     {
-        $this->db->executeStatement('UPDATE sessions SET sess_lifetime = :sess_lifetime', ['sess_lifetime' => $time]);
+        $this->db->executeStatement(<<<'SQL'
+            UPDATE sessions
+               SET sess_lifetime = :sess_lifetime
+            SQL, ['sess_lifetime' => $time]);
     }
 
     private function assertExpiresInTwoHours(): void
     {
-        $expiry = (int) $this->db->fetchOne('SELECT sess_lifetime FROM sessions');
+        $expiry = (int) $this->db->fetchOne(<<<'SQL'
+            SELECT sess_lifetime
+              FROM sessions
+            SQL);
 
         // A few seconds of slack for the clock moving during the test.
         self::assertEqualsWithDelta(time() + self::TWO_HOURS, $expiry, 5);

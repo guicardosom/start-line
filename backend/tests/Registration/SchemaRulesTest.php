@@ -30,7 +30,11 @@ final class SchemaRulesTest extends DatabaseTestCase
         $this->expectException(DriverException::class);
         $this->expectExceptionMessage('ck_distances_spots_within_capacity');
 
-        $this->db->executeStatement('UPDATE distances SET spots_taken = capacity + 1 WHERE id = :id', ['id' => $distanceId]);
+        $this->db->executeStatement(<<<'SQL'
+            UPDATE distances
+               SET spots_taken = capacity + 1
+             WHERE id = :id
+            SQL, ['id' => $distanceId]);
     }
 
     public function testSpotsTakenCannotGoBelowZero(): void
@@ -40,7 +44,11 @@ final class SchemaRulesTest extends DatabaseTestCase
         $this->expectException(DriverException::class);
         $this->expectExceptionMessage('ck_distances_spots_within_capacity');
 
-        $this->db->executeStatement('UPDATE distances SET spots_taken = -1 WHERE id = :id', ['id' => $distanceId]);
+        $this->db->executeStatement(<<<'SQL'
+            UPDATE distances
+               SET spots_taken = -1
+             WHERE id = :id
+            SQL, ['id' => $distanceId]);
     }
 
     public function testAccountCannotHaveTwoActiveHolds(): void
@@ -63,7 +71,11 @@ final class SchemaRulesTest extends DatabaseTestCase
         $this->insertHold($accountId, $distanceId, 'expired');
         $this->insertHold($accountId, $distanceId, 'active');
 
-        self::assertSame(2, $this->db->fetchOne('SELECT count(*) FROM holds WHERE account_id = :account_id', ['account_id' => $accountId]));
+        self::assertSame(2, $this->db->fetchOne(<<<'SQL'
+            SELECT count(*)
+              FROM holds
+             WHERE account_id = :account_id
+            SQL, ['account_id' => $accountId]));
     }
 
     public function testEmailIsUniqueIgnoringCase(): void
@@ -87,7 +99,10 @@ final class SchemaRulesTest extends DatabaseTestCase
         $this->expectExceptionMessage('fk_holds_order_id_account_id');
 
         $this->db->executeStatement(
-            "INSERT INTO holds (order_id, account_id, distance_id, status, expires_at) VALUES (:order_id, :account_id, :distance_id, 'active', now() + interval '10 minutes')",
+            <<<'SQL'
+                INSERT INTO holds (order_id, account_id, distance_id, status, expires_at)
+                VALUES (:order_id, :account_id, :distance_id, 'active', now() + interval '10 minutes')
+                SQL,
             ['order_id' => $orderId, 'account_id' => $otherId, 'distance_id' => $distanceId],
         );
     }
@@ -105,7 +120,11 @@ final class SchemaRulesTest extends DatabaseTestCase
     private function insertOrder(int $accountId, int $priceCents): int
     {
         return $this->db->fetchOne(
-            "INSERT INTO orders (account_id, price_cents, status, created_at) VALUES (:account_id, :price_cents, 'open', now()) RETURNING id",
+            <<<'SQL'
+                INSERT INTO orders (account_id, price_cents, status, created_at)
+                VALUES (:account_id, :price_cents, 'open', now())
+                RETURNING id
+                SQL,
             ['account_id' => $accountId, 'price_cents' => $priceCents],
         );
     }
@@ -115,7 +134,10 @@ final class SchemaRulesTest extends DatabaseTestCase
         $orderId = $this->insertOrder($accountId, 5000);
 
         $this->db->executeStatement(
-            "INSERT INTO holds (order_id, account_id, distance_id, status, expires_at) VALUES (:order_id, :account_id, :distance_id, :status, now() + interval '10 minutes')",
+            <<<'SQL'
+                INSERT INTO holds (order_id, account_id, distance_id, status, expires_at)
+                VALUES (:order_id, :account_id, :distance_id, :status, now() + interval '10 minutes')
+                SQL,
             ['order_id' => $orderId, 'account_id' => $accountId, 'distance_id' => $distanceId, 'status' => $status],
         );
     }

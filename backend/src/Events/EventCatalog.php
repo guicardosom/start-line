@@ -19,8 +19,12 @@ final class EventCatalog
     public function listPublished(): array
     {
         $rows = $this->db->fetchAllAssociative(
-            'SELECT id, name, location, event_date, time_zone, opens_at, closes_at
-             FROM events WHERE status = :status ORDER BY event_date, id',
+            <<<'SQL'
+                SELECT id, name, location, event_date, time_zone, opens_at, closes_at
+                  FROM events
+                 WHERE status = :status
+                 ORDER BY event_date, id
+                SQL,
             ['status' => 'published'],
         );
 
@@ -38,8 +42,12 @@ final class EventCatalog
     public function findPublished(int $eventId): ?EventDetails
     {
         $row = $this->db->fetchAssociative(
-            'SELECT id, name, location, event_date, time_zone, opens_at, closes_at, description
-             FROM events WHERE id = :id AND status = :status',
+            <<<'SQL'
+                SELECT id, name, location, event_date, time_zone, opens_at, closes_at, description
+                  FROM events
+                 WHERE id = :id
+                   AND status = :status
+                SQL,
             ['id' => $eventId, 'status' => 'published'],
         );
 
@@ -49,8 +57,12 @@ final class EventCatalog
         }
 
         $distances = $this->db->fetchAllAssociative(
-            'SELECT id, name, price_cents AS "priceCents", capacity, capacity - spots_taken AS "spotsLeft"
-             FROM distances WHERE event_id = :id ORDER BY id',
+            <<<'SQL'
+                SELECT id, name, price_cents AS "priceCents", capacity, capacity - spots_taken AS "spotsLeft"
+                  FROM distances
+                 WHERE event_id = :id
+                 ORDER BY id
+                SQL,
             ['id' => $eventId],
         );
 
@@ -73,9 +85,13 @@ final class EventCatalog
     public function distanceForHold(int $distanceId): ?DistanceForHold
     {
         $row = $this->db->fetchAssociative(
-            'SELECT d.id, d.price_cents, e.opens_at, e.closes_at
-             FROM distances d JOIN events e ON e.id = d.event_id
-             WHERE d.id = :id AND e.status = :status',
+            <<<'SQL'
+                SELECT d.id, d.price_cents, e.opens_at, e.closes_at
+                  FROM distances d
+                  JOIN events e ON e.id = d.event_id
+                 WHERE d.id = :id
+                   AND e.status = :status
+                SQL,
             ['id' => $distanceId, 'status' => 'published'],
         );
 

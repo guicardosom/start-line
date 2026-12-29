@@ -18,8 +18,12 @@ final class AccountRepository
         // ON CONFLICT instead of catching the unique violation: PostgreSQL writes
         // every error to its own log, and that error quotes the email.
         $id = $this->db->fetchOne(
-            'INSERT INTO accounts (email, password_hash, role) VALUES (:email, :password_hash, :role)
-             ON CONFLICT (lower(email)) DO NOTHING RETURNING id',
+            <<<'SQL'
+                INSERT INTO accounts (email, password_hash, role)
+                VALUES (:email, :password_hash, :role)
+                    ON CONFLICT (lower(email)) DO NOTHING
+                RETURNING id
+                SQL,
             ['email' => $email, 'password_hash' => $passwordHash, 'role' => $role],
         );
 
@@ -30,7 +34,11 @@ final class AccountRepository
     public function findByEmail(string $email): ?AccountUser
     {
         return $this->toUser($this->db->fetchAssociative(
-            'SELECT id, password_hash, role FROM accounts WHERE lower(email) = lower(:email)',
+            <<<'SQL'
+                SELECT id, password_hash, role
+                  FROM accounts
+                 WHERE lower(email) = lower(:email)
+                SQL,
             ['email' => $email],
         ));
     }
@@ -38,7 +46,11 @@ final class AccountRepository
     public function findById(int $id): ?AccountUser
     {
         return $this->toUser($this->db->fetchAssociative(
-            'SELECT id, password_hash, role FROM accounts WHERE id = :id',
+            <<<'SQL'
+                SELECT id, password_hash, role
+                  FROM accounts
+                 WHERE id = :id
+                SQL,
             ['id' => $id],
         ));
     }

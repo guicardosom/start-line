@@ -21,7 +21,12 @@ final class SpotCounter
         // One statement checks and adds, so two requests can't both take the last spot.
         // executeStatement() returns the number of rows changed, like ExecuteNonQuery().
         return 1 === $this->db->executeStatement(
-            'UPDATE distances SET spots_taken = spots_taken + 1 WHERE id = :id AND spots_taken < capacity',
+            <<<'SQL'
+                UPDATE distances
+                   SET spots_taken = spots_taken + 1
+                 WHERE id = :id
+                   AND spots_taken < capacity
+                SQL,
             ['id' => $distanceId],
         );
     }
@@ -29,7 +34,12 @@ final class SpotCounter
     public function releaseSpot(int $distanceId): void
     {
         $changed = $this->db->executeStatement(
-            'UPDATE distances SET spots_taken = spots_taken - 1 WHERE id = :id AND spots_taken > 0',
+            <<<'SQL'
+                UPDATE distances
+                   SET spots_taken = spots_taken - 1
+                 WHERE id = :id
+                   AND spots_taken > 0
+                SQL,
             ['id' => $distanceId],
         );
 
@@ -44,6 +54,9 @@ final class SpotCounter
     public function allTaken(): array
     {
         // fetchAllKeyValue() turns the first column into array keys and the second into values.
-        return $this->db->fetchAllKeyValue('SELECT id, spots_taken FROM distances');
+        return $this->db->fetchAllKeyValue(<<<'SQL'
+            SELECT id, spots_taken
+              FROM distances
+            SQL);
     }
 }

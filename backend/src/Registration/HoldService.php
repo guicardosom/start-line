@@ -76,9 +76,15 @@ final class HoldService
             // Owner, status and time are checked by the UPDATE itself, so a second
             // release or the expiry of the same hold can't also win.
             $hold = $this->db->fetchAssociative(
-                "UPDATE holds SET status = 'released'
-                 WHERE id = :id AND account_id = :account AND status = 'active' AND expires_at > :now
-                 RETURNING order_id, distance_id",
+                <<<'SQL'
+                    UPDATE holds
+                       SET status = 'released'
+                     WHERE id = :id
+                       AND account_id = :account
+                       AND status = 'active'
+                       AND expires_at > :now
+                    RETURNING order_id, distance_id
+                    SQL,
                 ['id' => $holdId, 'account' => $accountId, 'now' => $this->clock->now()->format('Y-m-d\TH:i:s.uP')],
             );
 
@@ -86,7 +92,11 @@ final class HoldService
                 return false;
             }
 
-            $this->db->executeStatement("UPDATE orders SET status = 'released' WHERE id = :id", ['id' => $hold['order_id']]);
+            $this->db->executeStatement(<<<'SQL'
+                UPDATE orders
+                   SET status = 'released'
+                 WHERE id = :id
+                SQL, ['id' => $hold['order_id']]);
             // Last, so the busy distance row is locked as briefly as possible.
             $this->spots->releaseSpot($hold['distance_id']);
 
@@ -98,7 +108,12 @@ final class HoldService
         }
 
         $owned = $this->db->fetchOne(
-            'SELECT 1 FROM holds WHERE id = :id AND account_id = :account',
+            <<<'SQL'
+                SELECT 1
+                  FROM holds
+                 WHERE id = :id
+                   AND account_id = :account
+                SQL,
             ['id' => $holdId, 'account' => $accountId],
         );
         if (false === $owned) {
@@ -120,13 +135,19 @@ final class HoldService
         $this->db->beginTransaction();
         try {
             $orderId = $this->db->fetchOne(
-                "INSERT INTO orders (account_id, price_cents, status, created_at)
-                 VALUES (:account, :price, 'open', :now) RETURNING id",
+                <<<'SQL'
+                    INSERT INTO orders (account_id, price_cents, status, created_at)
+                    VALUES (:account, :price, 'open', :now)
+                    RETURNING id
+                    SQL,
                 ['account' => $accountId, 'price' => $distance->priceCents, 'now' => $now->format(\DATE_ATOM)],
             );
             $holdId = $this->db->fetchOne(
-                "INSERT INTO holds (order_id, account_id, distance_id, status, expires_at)
-                 VALUES (:order, :account, :distance, 'active', :expires) RETURNING id",
+                <<<'SQL'
+                    INSERT INTO holds (order_id, account_id, distance_id, status, expires_at)
+                    VALUES (:order, :account, :distance, 'active', :expires)
+                    RETURNING id
+                    SQL,
                 ['order' => $orderId, 'account' => $accountId, 'distance' => $distance->id, 'expires' => $expiresAt->format(\DATE_ATOM)],
             );
 
@@ -148,9 +169,13 @@ final class HoldService
     private function activeHold(int $accountId): ?HoldView
     {
         $row = $this->db->fetchAssociative(
-            "SELECT h.id, h.order_id, h.distance_id, o.price_cents, h.expires_at
-             FROM holds h JOIN orders o ON o.id = h.order_id
-             WHERE h.account_id = :account AND h.status = 'active'",
+            <<<'SQL'
+                SELECT h.id, h.order_id, h.distance_id, o.price_cents, h.expires_at
+                  FROM holds h
+                  JOIN orders o ON o.id = h.order_id
+                 WHERE h.account_id = :account
+                   AND h.status = 'active'
+                SQL,
             ['account' => $accountId],
         );
 
