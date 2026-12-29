@@ -21,20 +21,11 @@ Each distance has a `spots_taken` counter. A hold request creates the order and 
 hold, then raises the counter, all in one transaction:
 
 ```mermaid
-sequenceDiagram
-    participant R as Runner
-    participant A as App
-    participant D as PostgreSQL
-    R->>A: POST /holds
-    A->>D: BEGIN, insert order and hold
-    A->>D: UPDATE distances SET spots_taken + 1<br/>WHERE spots_taken < capacity
-    alt 1 row changed
-        A->>D: COMMIT
-        A-->>R: 201, spot held for 10 minutes
-    else 0 rows changed
-        A->>D: ROLLBACK
-        A-->>R: 409 sold_out
-    end
+flowchart TD
+    A["POST /holds"] --> B["Begin transaction<br/>Insert order and hold"]
+    B --> C{"Add 1 to spots_taken,<br/>only if below capacity.<br/>Did a row change?"}
+    C -->|Yes| D["Commit<br/>201: spot held for 10 minutes"]
+    C -->|No| E["Roll back<br/>409: sold_out"]
 ```
 
 Updates to the same row take turns, and each one checks the condition against the
