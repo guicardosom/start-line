@@ -21,11 +21,13 @@ Each distance has a `spots_taken` counter. A hold request creates the order and 
 hold, then raises the counter, all in one transaction:
 
 ```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 360, "nodeSpacing": 60, "rankSpacing": 35}}}%%
 flowchart TD
-    A["POST /holds"] --> B["Begin transaction<br/>Insert order and hold"]
-    B --> C{"Add 1 to spots_taken,<br/>only if below capacity.<br/>Did a row change?"}
-    C -->|Yes| D["Commit<br/>201: spot held for 10 minutes"]
-    C -->|No| E["Roll back<br/>409: sold_out"]
+    A(["POST /holds"]) --> B["Begin transaction,<br/>insert order and hold"]
+    B --> C["Add 1 to spots_taken,<br/>only if below capacity"]
+    C --> D{"Spot left?"}
+    D -->|Yes| E(["Commit<br/>201: held for 10 minutes"])
+    D -->|No| F(["Roll back<br/>409: sold_out"])
 ```
 
 Updates to the same row take turns, and each one checks the condition against the
