@@ -1,0 +1,6 @@
+# The sdd scratch folder used while building
+/.superpowers/
+
+# Load test: session cookies and the raw output of each run
+/loadtest/sessions.json
+/loadtest/out/

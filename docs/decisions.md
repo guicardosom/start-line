@@ -4,7 +4,7 @@ Dec 27, 2026 · @Gui
 
 ## Summary
 
-Thirteen decisions shape version 1, and all of them are accepted. The [requirements](https://claude.ai/artifact/3sGQsMUeRL7cHSkNRWX6Wn) say what the system must do, and the [design document](https://claude.ai/artifact/HUhXGSVrKe728Q8JJh1sqL) shows how these decisions fit together.
+Sixteen decisions shape version 1, and all of them are accepted. The [requirements](https://claude.ai/artifact/3sGQsMUeRL7cHSkNRWX6Wn) say what the system must do, and the [design document](https://claude.ai/artifact/HUhXGSVrKe728Q8JJh1sqL) shows how these decisions fit together.
 
 | ID | Decision | Status | Date |
 | --- | --- | --- | --- |
@@ -21,6 +21,9 @@ Thirteen decisions shape version 1, and all of them are accepted. The [requireme
 | D-11 | Always refund cancellations in full | Accepted | Dec 27, 2026 |
 | D-12 | Leave the waiting room for a later version | Accepted | Dec 27, 2026 |
 | D-13 | Start without a cache | Accepted | Dec 27, 2026 |
+| D-14 | Use Doctrine DBAL and Migrations, not the ORM | Accepted | Dec 27, 2026 |
+| D-15 | Limit sign-in attempts in the app, counted in PostgreSQL | Accepted | Dec 28, 2026 |
+| D-16 | Give a released hold its own status | Accepted | Dec 28, 2026 |
 
 ## Architecture and stack
 
@@ -105,6 +108,34 @@ Building the same features as Go microservices was estimated at 1.5 to 2.5 times
 
 **Revisit when:** browse requests dominate database time. Whether a spot is available, and the status of payments and orders, must never come from a cache.
 
+### D-14: Use Doctrine DBAL and Migrations, not the ORM
+
+**Decision:** write SQL by hand through Doctrine DBAL, and change the schema with Doctrine Migrations. No Doctrine ORM.
+
+**Alternatives:** Doctrine ORM, which maps tables to objects and generates most queries and migrations.
+
+**Why:** reserving a spot depends on the exact SQL and the order of statements in a transaction. Hand-written queries are also easy to see and examine during load tests, and writing them is better practice for a system design interview.
+
+**Cost:** rows are mapped to objects by hand, and migrations are written by hand.
+
+**Revisit when:** building the organizer tools (plan 3), where creating and editing records may make the ORM worth it.
+
+### D-15: Limit sign-in attempts in the app, counted in PostgreSQL
+
+**Decision:** use Symfony’s `login_throttling` with the limits in NFR-16. The counters are stored in the PostgreSQL table `cache_items` through `cache.adapter.doctrine_dbal`, and updated under a PostgreSQL advisory lock, so all copies of the app share them. Emails and addresses are hashed with `APP_SECRET`.
+
+**Alternatives:** no limit; nginx `limit_req`, which can’t tell a failed sign-in from a successful one or see the email; counters in files or in memory, which each copy of the app would keep separately; or Redis, a new service.
+
+**Why:** it slows password guessing without adding a service. The lock is needed: without it, 50 parallel wrong passwords for one account got 11 to 23 password checks instead of 5, and 100 parallel guesses at different emails were never blocked. With it they get exactly 5 and 25.
+
+This relates to D-13 only by name. Symfony’s cache interface is used as storage for the counters. It does not cache application data, or anything that decides spots, payments or orders.
+
+**Cost:** extra database queries and a short lock on every sign-in. Waiting for the lock has no timeout, and each waiting request holds a PHP worker; all sign-ins from one address queue on that address’s lock, so a flood from one address can tie up workers. The lock (`pg_advisory_lock`) belongs to the database session: behind a transaction-mode pooler such as PgBouncer it can be left held and hang sign-ins. Everyone behind one address shares its limit, so one person’s failures can block the others, and attempts refused by the email limit count too: 5 wrong passwords and 20 retries block the address. An attempt counts until it succeeds, so more than 5 successful sign-ins at once to one account are refused, as are more at once from one address than 25 minus the attempts already counted. In a test with 60 PHP workers and 50 sign-ins at a time, about 70% got 429; with the current 20 workers and no earlier failures none did. The 1-minute windows are fixed, so up to twice a limit can pass around an edge. Old counter rows stay in the table until `cache:pool:prune` is run.
+
+**Kept after the first load test (Dec 28, 2026):** the limits are unchanged. The load test signs its 5,000 runners in beforehand, 20 at a time, so none is refused; the rush itself has no sign-ins, so its 60 PHP workers don’t meet these limits.
+
+**Revisit when:** one address needs more than 25 sign-ins at once, which more than 25 PHP workers make possible; a connection pooler is added; requests pile up waiting for the lock; the app runs behind a proxy that hides the runner’s address; real users share an address and get blocked; or guessing spread across many addresses appears.
+
 ## Registration and payment
 
 ### D-5: Hold a spot for 10 minutes, then take payment
@@ -137,6 +168,8 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 
 **Revisit when:** load tests show runners waiting on the counter row. One row per spot will be tested under the same load for comparison.
 
+**Kept after the first load test** (Dec 28, 2026): lock waits on the counter row were seen in the 5-second rush and cleared after sell-out. We haven't measured how much they add to latency. The comparison with one row per spot is still to be done.
+
 ### D-7: Save a pending payment before calling the provider
 
 **Decision:** record a `pending` payment with a unique request key, call the provider with no transaction open, then record the result.
@@ -160,6 +193,18 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 **Cost:** one more process to run and monitor. Every job must be safe to repeat, and an email may occasionally be sent twice.
 
 **Revisit when:** the worker can’t keep up. A second copy or a message queue would come next.
+
+### D-16: Give a released hold its own status
+
+**Decision:** a runner can release their own active hold (`DELETE /holds/{id}`). The hold and its order become `released`, and the spot returns in the same transaction.
+
+**Alternatives:** reuse `expired`, which needs no schema change.
+
+**Why:** abandoned checkouts and deliberate releases can then be told apart, for example when deciding whether too many holds are abandoned (D-5).
+
+**Cost:** a migration, and one more status for later code to handle. Rolling the migration back turns `released` into `expired`, so the difference is lost. For plan 2: a hold with a pending payment can’t be released, because the charge may still succeed.
+
+**Revisit when:** nothing uses the difference between `released` and `expired`.
 
 ## Scope
 
@@ -214,7 +259,7 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 Record a decision when changing it later would be expensive, or when someone could reasonably ask “why did you do it that way?” Add a row to the summary, then copy this template:
 
 ```
-D-14: The decision, as a short instruction
+D-17: The decision, as a short instruction
 
 Decision: what we will do.
 Alternatives: what else we considered.

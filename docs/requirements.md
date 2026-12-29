@@ -30,20 +30,22 @@ There are two kinds of user. An **organizer** creates events and manages the peo
 
 ## Registration flow
 
-A spot is taken when checkout starts, not when payment succeeds. A runner who pays within 10 minutes is sure to get in.
+A spot is taken when checkout starts, not when payment succeeds. A runner who pays within 10 minutes is sure to get in. A runner who changes their mind can release the hold, and the spot returns at once (RUN-9).
 
-*Diagram: Every successful payment ends in a confirmed spot or a refund (registration states · from hold to confirmed, cancelled or refunded)*
+*Diagram: Every successful payment ends in a confirmed spot or a refund (registration states · from hold to confirmed, cancelled, expired, released or refunded)*
 
 Held · 10-minute timer\
 Confirmed · spot taken, email sent\
 Cancelled · full refund\
 Expired · spot released\
+Released · spot returned\
 Spot left?\
 Refunded · no registration\
 payment fails, try again\
 payment succeeds\
 organizer cancels\
 time runs out\
+runner releases\
 paid too late\
 yes\
 no
@@ -78,6 +80,7 @@ Version 1 is complete when every Must works. A Should can slip without blocking 
 | RUN-6 | Receive a confirmation email | Must |
 | RUN-7 | View every registration they made and its status | Must |
 | RUN-8 | Refresh or reopen checkout during a hold and continue where they left off | Should |
+| RUN-9 | Release their own active hold; its spot is returned at once | Must |
 
 ### System rules
 
@@ -110,6 +113,7 @@ Correctness comes before speed: NFR-1 to NFR-3 allow no exceptions, while the pe
 | NFR-13 | Accessibility | Checkout works by keyboard and meets WCAG 2.2 AA |
 | NFR-14 | Maintainability | Each module owns its tables, and other modules use its interface rather than querying them |
 | NFR-15 | Setup | The whole system starts locally with one command |
+| NFR-16 | Sign-in abuse | In a 1-minute window, at most 5 attempts for one email from one address and 25 for one address across all emails; further attempts get 429 `too_many_attempts`. Attempts refused by the email limit still count against the address, so 5 wrong passwords and 20 retries block the whole address. A successful sign-in clears the email’s count and gives back its own place in the address count, but counts while it is in progress: more than 5 at once for one account, or more at once than 25 minus the attempts already counted for the address, and the extra ones are refused. The windows are fixed, so up to twice a limit can pass around the edge between two |
 
 Speed results describe the computer they ran on. They are useful for comparing one version with the next, not for claiming production capacity.
 
@@ -151,6 +155,8 @@ Version 1 passes when all seven scenarios give the expected result.
 | Waiting room | Adds a queue and admission control before there is evidence they are needed | Load tests miss NFR-5 or NFR-6 after simpler fixes |
 | Group checkout | Needs several holds and partial refunds in one order | Version 1 passes its acceptance tests |
 | Registration transfer | Adds identity and waiver rules without testing the rush | Version 1 passes its acceptance tests |
+| Switch distance | Move to another distance while keeping the current hold until the new one succeeds. It needs two holds at once, against SYS-2 | Version 1 passes its acceptance tests |
+| Waitlist | When expired holds free spots, offer them to people who were turned away, in order. It needs a queue, offers that expire and emails | Version 1 passes its acceptance tests |
 | Refund policies | Only organizers can cancel in version 1, so a full refund is a fair default | Runners can cancel for themselves |
 | Results and timing | A separate problem: bulk uploads and heavy reading | Registration is stable |
 | Fundraising, marketing and discount codes | Not needed to register a runner | No plan yet |

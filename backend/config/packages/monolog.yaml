@@ -1,0 +1,31 @@
+monolog:
+    channels: # To see all channels, run bin/console debug:autowiring logger
+        - deprecation # Deprecations are logged in the dedicated "deprecation" channel when it exists
+
+# Logs go to stderr as JSON, so "docker compose logs app" shows them.
+when@dev: &to_stderr
+    monolog:
+        handlers:
+            main:
+                type: stream
+                path: php://stderr
+                level: info
+                formatter: monolog.formatter.json
+                # These channels can carry query strings, user identifiers or SQL.
+                channels: ["!event", "!request", "!security", "!doctrine", "!console", "!http_client"]
+            framework:
+                type: stream
+                path: php://stderr
+                level: warning
+                formatter: monolog.formatter.json
+                channels: ["request", "security", "doctrine", "console"]
+
+when@prod: *to_stderr
+when@loadtest: *to_stderr
+
+when@test:
+    monolog:
+        handlers:
+            test:
+                type: test
+                level: debug

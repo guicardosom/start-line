@@ -1,0 +1,68 @@
+# yaml-language-server: $schema=../vendor/symfony/dependency-injection/Loader/schema/services.schema.json
+
+# This file is the entry point to configure your own services.
+# Files in the packages/ subdirectory configure your dependencies.
+# See also https://symfony.com/doc/current/service_container/import.html
+
+# Put parameters here that don't need to change on each machine where the app is deployed
+# https://symfony.com/doc/current/best_practices.html#use-parameters-for-application-configuration
+parameters:
+    app.session_options:
+        # 0 = no locking. The default holds a transaction open for the whole
+        # request, and our sessions only say who is signed in.
+        lock_mode: 0
+        # Signed out after 2 hours without a signed-in request (idle, not total).
+        # Without this, PHP's default of 24 minutes applies (session.gc_maxlifetime).
+        ttl: 7200
+
+services:
+    # default configuration for services in *this* file
+    _defaults:
+        autowire: true      # Automatically injects dependencies in your services.
+        autoconfigure: true # Automatically registers your services as commands, event subscribers, etc.
+
+    # makes classes in src/ available to be used as services
+    # this creates a service per class whose id is the fully-qualified class name
+    App\:
+        resource: '../src/'
+
+    # add more service definitions when explicit configuration is needed
+    # please note that last definitions always *replace* previous ones
+
+    # Symfony's own limiter, defined here so that the key it hashes emails and
+    # addresses with is APP_SECRET. The built-in setup uses a hash of the compiled
+    # application instead, which anyone with the code can work out.
+    app.sign_in_limiter:
+        class: Symfony\Component\Security\Http\RateLimiter\DefaultLoginRateLimiter
+        arguments:
+            - '@limiter.sign_in_per_address'
+            - '@limiter.sign_in_per_email'
+            - '%kernel.secret%'
+
+    # A PostgreSQL advisory lock, so it works across copies of the app. It uses the
+    # request's existing connection and is held only while a counter is updated.
+    app.sign_in_lock_store:
+        class: Symfony\Component\Lock\Store\DoctrineDbalPostgreSqlStore
+        arguments: ['@doctrine.dbal.default_connection']
+
+    app.sign_in_lock_factory:
+        class: Symfony\Component\Lock\LockFactory
+        arguments: ['@app.sign_in_lock_store']
+
+    # Opens its own database connection, so each PHP worker can use two.
+    Symfony\Component\HttpFoundation\Session\Storage\Handler\PdoSessionHandler:
+        arguments:
+            - '%env(DATABASE_URL)%'
+            - '%app.session_options%'
+
+when@test:
+    services:
+        # DATABASE_URL names the development database; the "_test" suffix is only
+        # added to Doctrine's connection. So tests hand the handler that one.
+        app.test_session_pdo:
+            class: PDO
+            factory: ['@doctrine.dbal.default_connection', 'getNativeConnection']
+
+        Symfony\Component\HttpFoundation\Session\Storage\Handler\PdoSessionHandler:
+            public: true
+            arguments: ['@app.test_session_pdo', '%app.session_options%']
