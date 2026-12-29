@@ -44,19 +44,21 @@ the database also keeps the counter between 0 and the capacity.
 
 ## Load test results
 
-5,000 runners competing for 500 spots, measured on Dec 28, 2026:
+5,000 runners competing for 500 spots, measured on Dec 29, 2026:
 
 | Runners arrive over | p95 event page | p95 hold | Failed requests | Spots held |
 | --- | --- | --- | --- | --- |
-| 60 s (the requirement) | about 10 ms | about 21 ms | 0% | 500 |
-| 5 s (stress) | 7.1 to 7.8 s | 8.7 to 9.5 s | 0% | 500 |
+| 60 s (the requirement), one run | about 5 ms | about 14 ms | 0% | 500 |
+| 5 s (stress), three runs | 2.2 to 2.5 s | 2.7 to 2.9 s | 0% | 500 |
 
 The target is a p95 within 1 s, so the 5 s rush misses it: the machine runs out of
-CPU. These are three runs of each on one computer that also ran the load
-generator, with runners signed in beforehand. The 60 s runs used 20 PHP workers
-and the 5 s runs 60. They compare versions of this project and don't show
-production capacity. Details are in
-[the follow-up run](loadtest/results/2026-12-28-followup.md).
+CPU. Keeping database connections between requests
+([D-18](docs/decisions.md)) brought holds in that rush down from about 7.6 s.
+Everything ran on one computer that also ran the load generator, with runners
+signed in beforehand. The 60 s run used 20 PHP workers and the 5 s runs 60. These
+numbers compare versions of this project and don't show production capacity.
+Details are in
+[the results](loadtest/results/2026-12-29-persistent-connections.md).
 
 ## Stack
 

@@ -1,16 +1,33 @@
 # DBAL only: we write SQL ourselves, there is no ORM.
 doctrine:
     dbal:
-        url: '%env(resolve:DATABASE_URL)%'
-        # Off so SQL parameters (emails, names) never reach the logs.
-        logging: false
-        # On by default in debug mode, it keeps every query in memory for the profiler,
+        default_connection: default
+        # Logging is off so SQL parameters (emails, names) never reach the logs. Profiling
+        # is on by default in debug mode and keeps every query in memory for the profiler,
         # which isn't installed. The long-running worker would grow until it ran out.
-        profiling: false
+        connections:
+            default:
+                url: '%env(resolve:DATABASE_URL)%'
+                # On for web requests only (fpm-pool.conf): each PHP-FPM worker then keeps
+                # its connection between requests (D-18). PHP rolls back an open
+                # transaction, but SET settings and advisory locks stay on it.
+                persistent: '%env(bool:DATABASE_PERSISTENT)%'
+                logging: false
+                profiling: false
+            # For the sign-in lock only, and never persistent: a lock left by a crashed
+            # request goes when its connection closes.
+            lock:
+                url: '%env(resolve:DATABASE_URL)%'
+                logging: false
+                profiling: false
 
 when@test:
     doctrine:
         dbal:
             # Tests use the app_test database.
             # "TEST_TOKEN" is typically set by ParaTest
-            dbname_suffix: '_test%env(default::TEST_TOKEN)%'
+            connections:
+                default:
+                    dbname_suffix: '_test%env(default::TEST_TOKEN)%'
+                lock:
+                    dbname_suffix: '_test%env(default::TEST_TOKEN)%'

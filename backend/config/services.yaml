@@ -39,17 +39,18 @@ services:
             - '@limiter.sign_in_per_email'
             - '%kernel.secret%'
 
-    # A PostgreSQL advisory lock, so it works across copies of the app. It uses the
-    # request's existing connection and is held only while a counter is updated.
+    # A PostgreSQL advisory lock, so it works across copies of the app. It is held only
+    # while a counter is updated, on a connection of its own (doctrine.yaml).
     app.sign_in_lock_store:
         class: Symfony\Component\Lock\Store\DoctrineDbalPostgreSqlStore
-        arguments: ['@doctrine.dbal.default_connection']
+        arguments: ['@doctrine.dbal.lock_connection']
 
     app.sign_in_lock_factory:
         class: Symfony\Component\Lock\LockFactory
         arguments: ['@app.sign_in_lock_store']
 
-    # Opens its own database connection, so each PHP worker can use two.
+    # Opens its own database connection, so each PHP worker uses two, and a third
+    # during a sign-in.
     Symfony\Component\HttpFoundation\Session\Storage\Handler\PdoSessionHandler:
         arguments:
             - '%env(DATABASE_URL)%'

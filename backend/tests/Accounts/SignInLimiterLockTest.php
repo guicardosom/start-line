@@ -24,7 +24,7 @@ final class SignInLimiterLockTest extends DatabaseTestCase
         $lock = (new LockFactory(new DoctrineDbalPostgreSqlStore($other)))->createLock($name.'-some-key');
         self::assertTrue($lock->acquire());
         // Give up quickly instead of waiting for ever.
-        $this->db->executeStatement("SET lock_timeout = '200ms'");
+        static::getContainer()->get('doctrine.dbal.lock_connection')->executeStatement("SET lock_timeout = '200ms'");
 
         try {
             $this->expectException(LockAcquiringException::class);
