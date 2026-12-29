@@ -49,6 +49,27 @@ PHP, Composer and k6 run in containers. Don't install them on my machine.
   not only in PHP.
 - Passwords are hashed. No secrets in git.
 
+## SQL naming and layout
+
+- Keywords uppercase; tables and columns `snake_case`.
+- Table names are plural: `accounts`, `events`, `holds`, `orders`.
+- Constraints and indexes are always named, as `<prefix>_<table>_<columns>`,
+  with every column it covers: `pk_holds_id`, `fk_holds_order_id_account_id`,
+  `uq_accounts_email`, `ck_distances_spots_taken_capacity`, `ix_holds_expires_at`.
+- Query parameters are named (`:id`), not positional (`?`).
+- Keywords are right-aligned, so the values line up:
+
+  ```sql
+  SELECT h.id, h.expires_at, o.price_cents
+    FROM holds h
+    JOIN orders o ON o.id = h.order_id
+   WHERE h.account_id = :account
+     AND h.status = 'active'
+  ```
+
+- `sessions` and `cache_items` keep the table and column names Symfony expects.
+- The SQL written before these rules doesn't follow them yet.
+
 ## Done means
 
 - A test was written first, failed, and now passes.
