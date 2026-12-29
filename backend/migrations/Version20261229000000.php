@@ -19,10 +19,10 @@ final class Version20261229000000 extends AbstractMigration
         // The table and column names PdoSessionHandler expects.
         $this->addSql(<<<'SQL'
             CREATE TABLE sessions (
-              sess_id VARCHAR(128) NOT NULL PRIMARY KEY,
-              sess_data BYTEA NOT NULL,
-              sess_lifetime INTEGER NOT NULL,
-              sess_time INTEGER NOT NULL
+                sess_id VARCHAR(128) NOT NULL PRIMARY KEY,
+                sess_data BYTEA NOT NULL,
+                sess_lifetime INTEGER NOT NULL,
+                sess_time INTEGER NOT NULL
             )
             SQL);
         // For deleting expired sessions.

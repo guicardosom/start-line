@@ -21,7 +21,7 @@ final class Version20261228005052 extends AbstractMigration
         $this->addSql('ALTER TABLE orders ADD CONSTRAINT orders_id_account_unique UNIQUE (id, account_id)');
         $this->addSql(<<<'SQL'
             ALTER TABLE hold ADD CONSTRAINT hold_account_matches_order
-              FOREIGN KEY (order_id, account_id) REFERENCES orders (id, account_id)
+                FOREIGN KEY (order_id, account_id) REFERENCES orders (id, account_id)
             SQL);
         $this->addSql('ALTER TABLE orders ADD CONSTRAINT orders_price_not_negative CHECK (price_cents >= 0)');
     }

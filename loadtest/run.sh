@@ -67,8 +67,8 @@ fi
 sql 'SELECT pg_stat_statements_reset()' > /dev/null
 # PHP opens new database connections on every request; this counts them.
 sessions_query='SELECT sessions
-                  FROM pg_stat_database
-                 WHERE datname = current_database()'
+    FROM pg_stat_database
+    WHERE datname = current_database()'
 sessions_before=$(sql "$sessions_query")
 bash loadtest/lock-waits.sh > "$OUT/lock-waits.txt" 2> "$OUT/lock-waits.err" &
 sampler=$!
@@ -109,12 +109,12 @@ sampler=''
 
 echo "--- Results"
 sql "SELECT calls, round(total_exec_time) AS total_ms, round(mean_exec_time::numeric, 3) AS mean_ms,
-             regexp_replace(query, '\s+', ' ', 'g')
-       FROM pg_stat_statements
-      WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
-        AND query NOT LIKE '%pg_stat%'
-      ORDER BY total_exec_time DESC
-      LIMIT 5" | tee "$OUT/top-queries.txt"
+    regexp_replace(query, '\s+', ' ', 'g')
+    FROM pg_stat_statements
+    WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+    AND query NOT LIKE '%pg_stat%'
+    ORDER BY total_exec_time DESC
+    LIMIT 5" | tee "$OUT/top-queries.txt"
 # Status codes nginx sent, and its own complaints (such as PHP-FPM not accepting).
 compose logs --no-log-prefix --since "$started" nginx > "$OUT/nginx.log" 2>&1
 # "|| true": grep fails when nothing matches, which must not end the script here.
@@ -131,14 +131,14 @@ compose logs --no-log-prefix --since "$started" app > "$OUT/app.log" 2>&1
   echo "database connections opened during the rush: $(($(sql "$sessions_query") - sessions_before))"
   echo "time spent running statements: $(sql "SELECT round(sum(total_exec_time))
       FROM pg_stat_statements
-     WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
-       AND query NOT LIKE '%pg_stat%'") ms"
+      WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+      AND query NOT LIKE '%pg_stat%'") ms"
   echo "nginx errors: $(grep -c '\[error\]' "$OUT/nginx.log" || true)"
   echo "app errors: $(grep -cE '"level_name":"(ERROR|CRITICAL)"' "$OUT/app.log" || true)"
   sql "SELECT 'spots_taken=' || (SELECT sum(spots_taken) FROM distances)
-              || ' active_holds=' || (SELECT count(*) FROM holds WHERE status = 'active')
-              || ' holds=' || (SELECT count(*) FROM holds)
-              || ' orders=' || (SELECT count(*) FROM orders)"
+      || ' active_holds=' || (SELECT count(*) FROM holds WHERE status = 'active')
+      || ' holds=' || (SELECT count(*) FROM holds)
+      || ' orders=' || (SELECT count(*) FROM orders)"
 } | tee "$OUT/summary.txt"
 
 # rush.js logs when the rush starts and ends, so that CPU is not mixed up with

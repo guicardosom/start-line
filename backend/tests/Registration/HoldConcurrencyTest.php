@@ -98,8 +98,8 @@ final class HoldConcurrencyTest extends DatabaseTestCase
         $expiresAt = new \DateTimeImmutable('+5 seconds');
         $this->db->executeStatement(<<<'SQL'
             UPDATE holds
-               SET expires_at = :expires_at
-             WHERE id = :id
+                SET expires_at = :expires_at
+                WHERE id = :id
             SQL, ['expires_at' => $expiresAt->format('Y-m-d\TH:i:s.uP'), 'id' => $holdId]);
 
         $release = new Process(['php', 'bin/console', 'app:hold:release', (string) $accountId, (string) $holdId, '--env=test']);
@@ -110,9 +110,9 @@ final class HoldConcurrencyTest extends DatabaseTestCase
             // The gate: both can still read the hold, but neither can update it.
             $this->db->fetchOne(<<<'SQL'
                 SELECT id
-                  FROM holds
-                 WHERE id = :id
-                   FOR UPDATE
+                    FROM holds
+                    WHERE id = :id
+                    FOR UPDATE
                 SQL, ['id' => $holdId]);
 
             $release->start();
@@ -132,8 +132,8 @@ final class HoldConcurrencyTest extends DatabaseTestCase
         self::assertSame(['Released', '0'], [trim($release->getOutput()), trim($expiry->getOutput())], $release->getErrorOutput().$expiry->getErrorOutput());
         self::assertSame('released', $this->db->fetchOne(<<<'SQL'
             SELECT status
-              FROM holds
-             WHERE id = :id
+                FROM holds
+                WHERE id = :id
             SQL, ['id' => $holdId]));
         $this->assertSpots($distanceId, 3);
     }
@@ -151,9 +151,9 @@ final class HoldConcurrencyTest extends DatabaseTestCase
             $waiting = $this->db->fetchOne(
                 <<<'SQL'
                     SELECT count(*)
-                      FROM pg_stat_activity
-                     WHERE datname = current_database()
-                       AND wait_event_type = 'Lock'
+                        FROM pg_stat_activity
+                        WHERE datname = current_database()
+                        AND wait_event_type = 'Lock'
                     SQL,
             );
         } while ($waiting < $count && microtime(true) < $deadline);
@@ -196,13 +196,13 @@ final class HoldConcurrencyTest extends DatabaseTestCase
     {
         self::assertSame($expected, $this->db->fetchOne(<<<'SQL'
             SELECT count(*)
-              FROM holds
-             WHERE status = 'active'
+                FROM holds
+                WHERE status = 'active'
             SQL));
         self::assertSame($expected, $this->db->fetchOne(<<<'SQL'
             SELECT spots_taken
-              FROM distances
-             WHERE id = :id
+                FROM distances
+                WHERE id = :id
             SQL, ['id' => $distanceId]));
     }
 
@@ -210,17 +210,17 @@ final class HoldConcurrencyTest extends DatabaseTestCase
     {
         self::assertSame($expected, $this->db->fetchOne(<<<'SQL'
             SELECT count(*)
-              FROM holds
-             WHERE status = 'active'
+                FROM holds
+                WHERE status = 'active'
             SQL));
         self::assertSame($expected, $this->db->fetchOne(<<<'SQL'
             SELECT count(*)
-              FROM orders
+                FROM orders
             SQL));
         self::assertSame($expected, $this->db->fetchOne(<<<'SQL'
             SELECT spots_taken
-              FROM distances
-             WHERE id = :id
+                FROM distances
+                WHERE id = :id
             SQL, ['id' => $distanceId]));
     }
 }

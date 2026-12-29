@@ -61,14 +61,14 @@ final class HoldServiceTest extends DatabaseTestCase
 
         $this->db->executeStatement(<<<'SQL'
             UPDATE distances
-               SET price_cents = 9900
-             WHERE id = :id
+                SET price_cents = 9900
+                WHERE id = :id
             SQL, ['id' => $this->distanceId]);
 
         self::assertSame(4500, $this->db->fetchOne(<<<'SQL'
             SELECT price_cents
-              FROM orders
-             WHERE id = :id
+                FROM orders
+                WHERE id = :id
             SQL, ['id' => $orderId]));
         self::assertSame(4500, $this->start()->hold->priceCents);
     }
@@ -199,8 +199,8 @@ final class HoldServiceTest extends DatabaseTestCase
         $this->holds->startHold($this->fixtures->account('other@example.com'), $this->distanceId);
         $holdId = $this->db->fetchOne(<<<'SQL'
             SELECT id
-              FROM holds
-             WHERE account_id = :account_id
+                FROM holds
+                WHERE account_id = :account_id
             SQL, ['account_id' => $this->accountId]);
         $this->clock->sleep(600);
 
@@ -214,7 +214,7 @@ final class HoldServiceTest extends DatabaseTestCase
         $this->start();
         $holdId = $this->db->fetchOne(<<<'SQL'
             SELECT id
-              FROM holds
+                FROM holds
             SQL);
         $this->clock->sleep(599);
 
@@ -230,7 +230,7 @@ final class HoldServiceTest extends DatabaseTestCase
         self::assertSame(ReleaseOutcome::NotActive, $this->holds->release($this->accountId, $holdId));
         self::assertSame('expired', $this->db->fetchOne(<<<'SQL'
             SELECT status
-              FROM holds
+                FROM holds
             SQL));
         self::assertSame(0, $this->spotsTaken($this->distanceId));
     }
@@ -277,13 +277,13 @@ final class HoldServiceTest extends DatabaseTestCase
         $this->db->executeStatement('CREATE SEQUENCE fake_conflicts');
         $this->db->executeStatement(sprintf(<<<'SQL'
             CREATE FUNCTION fake_conflict() RETURNS trigger LANGUAGE plpgsql AS $$
-            BEGIN
-              IF nextval('fake_conflicts') <= %d THEN
+                BEGIN
+                IF nextval('fake_conflicts') <= %d THEN
                 RAISE unique_violation USING CONSTRAINT = 'uq_holds_account_id',
-                  MESSAGE = 'duplicate key value violates unique constraint "uq_holds_account_id"';
-              END IF;
-              RETURN NEW;
-            END $$
+                MESSAGE = 'duplicate key value violates unique constraint "uq_holds_account_id"';
+                END IF;
+                RETURN NEW;
+                END $$
             SQL, $times));
         $this->db->executeStatement('CREATE TRIGGER fake_conflict BEFORE INSERT ON holds FOR EACH ROW EXECUTE FUNCTION fake_conflict()');
 
@@ -310,8 +310,8 @@ final class HoldServiceTest extends DatabaseTestCase
     {
         return $this->db->fetchOne(<<<'SQL'
             SELECT spots_taken
-              FROM distances
-             WHERE id = :id
+                FROM distances
+                WHERE id = :id
             SQL, ['id' => $distanceId]);
     }
 
@@ -319,8 +319,8 @@ final class HoldServiceTest extends DatabaseTestCase
     {
         return $this->db->fetchOne(<<<'SQL'
             SELECT status
-              FROM orders
-             WHERE id = :id
+                FROM orders
+                WHERE id = :id
             SQL, ['id' => $orderId]);
     }
 
@@ -331,8 +331,8 @@ final class HoldServiceTest extends DatabaseTestCase
     {
         return $this->db->fetchAllAssociative(<<<'SQL'
             SELECT *
-              FROM holds
-             ORDER BY id
+                FROM holds
+                ORDER BY id
             SQL);
     }
 
@@ -340,11 +340,11 @@ final class HoldServiceTest extends DatabaseTestCase
     {
         self::assertSame(0, $this->db->fetchOne(<<<'SQL'
             SELECT count(*)
-              FROM orders
+                FROM orders
             SQL));
         self::assertSame(0, $this->db->fetchOne(<<<'SQL'
             SELECT count(*)
-              FROM holds
+                FROM holds
             SQL));
     }
 }

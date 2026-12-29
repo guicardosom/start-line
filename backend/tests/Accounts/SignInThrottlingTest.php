@@ -91,7 +91,7 @@ final class SignInThrottlingTest extends DatabaseTestCase
 
         $rows = $this->db->fetchAllNumeric(<<<'SQL'
             SELECT item_id, encode(item_data, 'escape')
-              FROM cache_items
+                FROM cache_items
             SQL);
 
         // One counter for the address, one for the email and address together.

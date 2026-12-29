@@ -61,8 +61,8 @@ final class WorkerTest extends DatabaseTestCase
         $this->overdue($second, 1);
         $this->db->executeStatement(<<<'SQL'
             UPDATE distances
-               SET spots_taken = 0
-             WHERE id = :id
+                SET spots_taken = 0
+                WHERE id = :id
             SQL, ['id' => $broken]);
 
         self::assertSame(1, $this->expirer()->expireOverdue());
@@ -83,8 +83,8 @@ final class WorkerTest extends DatabaseTestCase
         $this->overdue($failing, 2); // the oldest, so it is tried first
         $this->db->executeStatement(<<<'SQL'
             UPDATE distances
-               SET spots_taken = 0
-             WHERE id = :id
+                SET spots_taken = 0
+                WHERE id = :id
             SQL, ['id' => $broken]);
         $this->overdueHolds($healthy, 600);
 
@@ -102,12 +102,12 @@ final class WorkerTest extends DatabaseTestCase
         $this->overdueHolds($broken, 5); // all with the same expiry time
         self::assertSame(1, $this->db->fetchOne(<<<'SQL'
             SELECT count(DISTINCT expires_at)
-              FROM holds
+                FROM holds
             SQL));
         $this->db->executeStatement(<<<'SQL'
             UPDATE distances
-               SET spots_taken = 0
-             WHERE id = :id
+                SET spots_taken = 0
+                WHERE id = :id
             SQL, ['id' => $broken]);
         $newer = $this->hold($healthy, 'a@example.com');
         $this->overdue($newer, 0);
@@ -195,8 +195,8 @@ final class WorkerTest extends DatabaseTestCase
         $this->overdue($holdId, 1);
         $this->db->executeStatement(<<<'SQL'
             UPDATE distances
-               SET spots_taken = 2
-             WHERE id = :id
+                SET spots_taken = 2
+                WHERE id = :id
             SQL, ['id' => $distanceId]);
         $log = new TestHandler();
         // The expiry job reads the clock first, so this makes its first run throw.
@@ -271,8 +271,8 @@ final class WorkerTest extends DatabaseTestCase
         $this->hold($distanceId, 'a@example.com');
         $this->db->executeStatement(<<<'SQL'
             UPDATE distances
-               SET spots_taken = spots_taken + 1
-             WHERE id = :id
+                SET spots_taken = spots_taken + 1
+                WHERE id = :id
             SQL, ['id' => $distanceId]);
 
         self::assertEquals([new CounterDifference($distanceId, 2, 1)], $this->counterCheck()->differences());
@@ -302,8 +302,8 @@ final class WorkerTest extends DatabaseTestCase
 
         $this->db->executeStatement(<<<'SQL'
             UPDATE distances
-               SET spots_taken = 1
-             WHERE id = :id
+                SET spots_taken = 1
+                WHERE id = :id
             SQL, ['id' => $distanceId]);
 
         self::assertSame(1, $command->execute([]));
@@ -454,8 +454,8 @@ final class WorkerTest extends DatabaseTestCase
         $this->db->executeStatement(
             <<<'SQL'
                 UPDATE holds
-                   SET expires_at = :expires_at
-                 WHERE id = :id
+                    SET expires_at = :expires_at
+                    WHERE id = :id
                 SQL,
             ['expires_at' => (new \DateTimeImmutable("-{$minutes} minutes"))->format(\DATE_ATOM), 'id' => $holdId],
         );
@@ -470,27 +470,27 @@ final class WorkerTest extends DatabaseTestCase
     {
         $this->db->executeStatement(
             <<<'SQL'
-              WITH a AS (
-                       INSERT INTO accounts (email, password_hash, role)
-                       SELECT 'bulk-' || CAST(:distance AS int) || '-' || n || '@example.com', 'not-a-real-hash', 'runner'
-                         FROM generate_series(CAST(:first AS int), CAST(:last AS int)) n
-                       RETURNING id
-                   ), o AS (
-                       INSERT INTO orders (account_id, price_cents, status, created_at)
-                       SELECT id, 5000, 'open', now()
-                         FROM a
-                       RETURNING id, account_id
-                   )
+            WITH a AS (
+                INSERT INTO accounts (email, password_hash, role)
+                SELECT 'bulk-' || CAST(:distance AS int) || '-' || n || '@example.com', 'not-a-real-hash', 'runner'
+                    FROM generate_series(CAST(:first AS int), CAST(:last AS int)) n
+                    RETURNING id
+            ), o AS (
+                INSERT INTO orders (account_id, price_cents, status, created_at)
+                SELECT id, 5000, 'open', now()
+                    FROM a
+                    RETURNING id, account_id
+            )
             INSERT INTO holds (order_id, account_id, distance_id, status, expires_at)
             SELECT id, account_id, :distance, 'active', now() - CAST(:age AS interval)
-              FROM o
+                FROM o
             SQL,
             ['distance' => $distanceId, 'first' => $first, 'last' => $first + $count - 1, 'age' => $age],
         );
         $this->db->executeStatement(<<<'SQL'
             UPDATE distances
-               SET spots_taken = spots_taken + :count
-             WHERE id = :id
+                SET spots_taken = spots_taken + :count
+                WHERE id = :id
             SQL, ['count' => $count, 'id' => $distanceId]);
     }
 
@@ -533,8 +533,8 @@ final class WorkerTest extends DatabaseTestCase
     {
         return $this->db->fetchOne(<<<'SQL'
             SELECT status
-              FROM holds
-             WHERE id = :id
+                FROM holds
+                WHERE id = :id
             SQL, ['id' => $holdId]);
     }
 
@@ -542,8 +542,8 @@ final class WorkerTest extends DatabaseTestCase
     {
         return $this->db->fetchOne(<<<'SQL'
             SELECT spots_taken
-              FROM distances
-             WHERE id = :id
+                FROM distances
+                WHERE id = :id
             SQL, ['id' => $distanceId]);
     }
 

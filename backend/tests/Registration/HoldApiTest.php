@@ -32,7 +32,7 @@ final class HoldApiTest extends DatabaseTestCase
         self::assertSame(['holdId', 'orderId', 'distanceId', 'priceCents', 'expiresAt'], array_keys($body));
         self::assertSame($this->db->fetchOne(<<<'SQL'
             SELECT id
-              FROM holds
+                FROM holds
             SQL), $body['holdId']);
         self::assertSame($this->distanceId, $body['distanceId']);
         self::assertSame(4500, $body['priceCents']);
@@ -101,7 +101,7 @@ final class HoldApiTest extends DatabaseTestCase
         $this->assertError(422, 'invalid_request');
         self::assertSame(0, $this->db->fetchOne(<<<'SQL'
             SELECT count(*)
-              FROM holds
+                FROM holds
             SQL));
     }
 
@@ -200,7 +200,7 @@ final class HoldApiTest extends DatabaseTestCase
             $this->assertError(404, 'not_found');
             self::assertSame('active', $this->db->fetchOne(<<<'SQL'
                 SELECT status
-                  FROM holds
+                    FROM holds
                 SQL));
             $this->assertSpotsTaken(1);
         }
@@ -238,7 +238,7 @@ final class HoldApiTest extends DatabaseTestCase
         foreach (['used', 'expired'] as $status) {
             $this->db->executeStatement(<<<'SQL'
                 UPDATE holds
-                   SET status = :status
+                    SET status = :status
                 SQL, ['status' => $status]);
 
             $this->release($holdId);
@@ -260,11 +260,11 @@ final class HoldApiTest extends DatabaseTestCase
         $this->assertError(409, 'hold_not_active');
         self::assertSame('expired', $this->db->fetchOne(<<<'SQL'
             SELECT status
-              FROM holds
+                FROM holds
             SQL));
         self::assertSame('expired', $this->db->fetchOne(<<<'SQL'
             SELECT status
-              FROM orders
+                FROM orders
             SQL));
         $this->assertSpotsTaken(0);
     }
@@ -299,7 +299,7 @@ final class HoldApiTest extends DatabaseTestCase
     {
         $this->db->executeStatement(<<<'SQL'
             UPDATE holds
-               SET expires_at = now() + CAST(:interval AS interval)
+                SET expires_at = now() + CAST(:interval AS interval)
             SQL, ['interval' => $interval]);
     }
 
@@ -307,8 +307,8 @@ final class HoldApiTest extends DatabaseTestCase
     {
         self::assertSame($expected, $this->db->fetchOne(<<<'SQL'
             SELECT spots_taken
-              FROM distances
-             WHERE id = :id
+                FROM distances
+                WHERE id = :id
             SQL, ['id' => $distanceId ?? $this->distanceId]));
     }
 
@@ -317,8 +317,8 @@ final class HoldApiTest extends DatabaseTestCase
         // Skips POST /sessions but goes through the same user provider on each request.
         $hash = $this->db->fetchOne(<<<'SQL'
             SELECT password_hash
-              FROM accounts
-             WHERE id = :id
+                FROM accounts
+                WHERE id = :id
             SQL, ['id' => $accountId]);
         $this->client->loginUser(new AccountUser($accountId, $hash, $role));
     }
@@ -335,8 +335,8 @@ final class HoldApiTest extends DatabaseTestCase
     {
         $this->db->executeStatement(<<<'SQL'
             UPDATE events
-               SET closes_at = now() - interval '1 second'
-             WHERE id = :id
+                SET closes_at = now() - interval '1 second'
+                WHERE id = :id
             SQL, ['id' => $this->eventId]);
     }
 

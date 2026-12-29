@@ -28,7 +28,7 @@ final class LoadTestPrepareTest extends DatabaseTestCase
         self::assertStringContainsString('APP_ENV=loadtest', $output->fetch());
         self::assertSame(1, $this->db->fetchOne(<<<'SQL'
             SELECT count(*)
-              FROM accounts
+                FROM accounts
             SQL));
     }
 
@@ -47,7 +47,7 @@ final class LoadTestPrepareTest extends DatabaseTestCase
         self::assertStringContainsString('_loadtest', $output->fetch());
         self::assertSame(1, $this->db->fetchOne(<<<'SQL'
             SELECT count(*)
-              FROM accounts
+                FROM accounts
             SQL));
     }
 

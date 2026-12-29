@@ -70,7 +70,7 @@ final class LoadTestPrepareCommand
         foreach ($this->tables() as $table) {
             $rows = $this->db->fetchOne(<<<'SQL'
                 SELECT count(*)
-                  FROM
+                    FROM
                 SQL.$this->db->quoteSingleIdentifier($table));
             $output->writeln(sprintf('  %-28s %d', $table, $rows));
         }
@@ -108,9 +108,9 @@ final class LoadTestPrepareCommand
     {
         return $this->db->fetchFirstColumn(<<<'SQL'
             SELECT tablename
-              FROM pg_tables
-             WHERE schemaname = 'public'
-             ORDER BY tablename
+                FROM pg_tables
+                WHERE schemaname = 'public'
+                ORDER BY tablename
             SQL);
     }
 }

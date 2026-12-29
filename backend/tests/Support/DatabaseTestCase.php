@@ -35,9 +35,9 @@ abstract class DatabaseTestCase extends WebTestCase
         $tables = $this->db->fetchFirstColumn(
             <<<'SQL'
                 SELECT tablename
-                  FROM pg_tables
-                 WHERE schemaname = 'public'
-                   AND tablename <> :excluded
+                    FROM pg_tables
+                    WHERE schemaname = 'public'
+                    AND tablename <> :excluded
                 SQL,
             ['excluded' => 'doctrine_migration_versions'],
         );

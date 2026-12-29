@@ -21,9 +21,9 @@ final class EventCatalog
         $rows = $this->db->fetchAllAssociative(
             <<<'SQL'
                 SELECT id, name, location, event_date, time_zone, opens_at, closes_at
-                  FROM events
-                 WHERE status = :status
-                 ORDER BY event_date, id
+                    FROM events
+                    WHERE status = :status
+                    ORDER BY event_date, id
                 SQL,
             ['status' => 'published'],
         );
@@ -44,9 +44,9 @@ final class EventCatalog
         $row = $this->db->fetchAssociative(
             <<<'SQL'
                 SELECT id, name, location, event_date, time_zone, opens_at, closes_at, description
-                  FROM events
-                 WHERE id = :id
-                   AND status = :status
+                    FROM events
+                    WHERE id = :id
+                    AND status = :status
                 SQL,
             ['id' => $eventId, 'status' => 'published'],
         );
@@ -59,9 +59,9 @@ final class EventCatalog
         $distances = $this->db->fetchAllAssociative(
             <<<'SQL'
                 SELECT id, name, price_cents AS "priceCents", capacity, capacity - spots_taken AS "spotsLeft"
-                  FROM distances
-                 WHERE event_id = :id
-                 ORDER BY id
+                    FROM distances
+                    WHERE event_id = :id
+                    ORDER BY id
                 SQL,
             ['id' => $eventId],
         );
@@ -87,10 +87,10 @@ final class EventCatalog
         $row = $this->db->fetchAssociative(
             <<<'SQL'
                 SELECT d.id, d.price_cents, e.opens_at, e.closes_at
-                  FROM distances d
-                  JOIN events e ON e.id = d.event_id
-                 WHERE d.id = :id
-                   AND e.status = :status
+                    FROM distances d
+                    JOIN events e ON e.id = d.event_id
+                    WHERE d.id = :id
+                    AND e.status = :status
                 SQL,
             ['id' => $distanceId, 'status' => 'published'],
         );

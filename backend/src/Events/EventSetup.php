@@ -19,8 +19,8 @@ final class EventSetup
         return (int) $this->db->fetchOne(
             <<<'SQL'
                 INSERT INTO events (organizer_id, name, location, event_date, time_zone, opens_at, closes_at, status)
-                VALUES (:organizer, :name, 'Toronto', :date, 'America/Toronto', :opens, :closes, 'published')
-                RETURNING id
+                    VALUES (:organizer, :name, 'Toronto', :date, 'America/Toronto', :opens, :closes, 'published')
+                    RETURNING id
                 SQL,
             [
                 'organizer' => $organizerId,
@@ -37,8 +37,8 @@ final class EventSetup
         return (int) $this->db->fetchOne(
             <<<'SQL'
                 INSERT INTO distances (event_id, name, price_cents, capacity)
-                VALUES (:event, :name, :price, :capacity)
-                RETURNING id
+                    VALUES (:event, :name, :price, :capacity)
+                    RETURNING id
                 SQL,
             ['event' => $eventId, 'name' => $name, 'price' => $priceCents, 'capacity' => $capacity],
         );

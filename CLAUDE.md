@@ -68,14 +68,15 @@ PHP, Composer and k6 run in containers. Don't install them on my machine.
 
 - Keywords uppercase. Constraints and indexes are always named.
 - Query parameters are named (`:id`), not positional (`?`).
-- Keywords are right-aligned, so the values line up:
+- Each clause starts a new line, and every continuation line is indented 4
+  spaces (4 more inside parentheses):
 
   ```sql
   SELECT h.id, h.expires_at, o.price_cents
-    FROM holds h
-    JOIN orders o ON o.id = h.order_id
-   WHERE h.account_id = :account
-     AND h.status = 'active'
+      FROM holds h
+      JOIN orders o ON o.id = h.order_id
+      WHERE h.account_id = :account
+      AND h.status = 'active'
   ```
 
 - `sessions` and `cache_items` keep the table and column names Symfony expects.

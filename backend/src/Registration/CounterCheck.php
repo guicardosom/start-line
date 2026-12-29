@@ -33,9 +33,9 @@ final class CounterCheck
             $holds = $this->db->fetchAllKeyValue(
                 <<<'SQL'
                     SELECT distance_id, count(*)
-                      FROM holds
-                     WHERE status = 'active'
-                     GROUP BY distance_id
+                        FROM holds
+                        WHERE status = 'active'
+                        GROUP BY distance_id
                     SQL,
             );
 

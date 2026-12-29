@@ -23,9 +23,9 @@ final class SpotCounter
         return 1 === $this->db->executeStatement(
             <<<'SQL'
                 UPDATE distances
-                   SET spots_taken = spots_taken + 1
-                 WHERE id = :id
-                   AND spots_taken < capacity
+                    SET spots_taken = spots_taken + 1
+                    WHERE id = :id
+                    AND spots_taken < capacity
                 SQL,
             ['id' => $distanceId],
         );
@@ -36,9 +36,9 @@ final class SpotCounter
         $changed = $this->db->executeStatement(
             <<<'SQL'
                 UPDATE distances
-                   SET spots_taken = spots_taken - 1
-                 WHERE id = :id
-                   AND spots_taken > 0
+                    SET spots_taken = spots_taken - 1
+                    WHERE id = :id
+                    AND spots_taken > 0
                 SQL,
             ['id' => $distanceId],
         );
@@ -56,7 +56,7 @@ final class SpotCounter
         // fetchAllKeyValue() turns the first column into array keys and the second into values.
         return $this->db->fetchAllKeyValue(<<<'SQL'
             SELECT id, spots_taken
-              FROM distances
+                FROM distances
             SQL);
     }
 }

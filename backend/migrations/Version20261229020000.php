@@ -20,12 +20,12 @@ final class Version20261229020000 extends AbstractMigration
         $this->addSql('ALTER TABLE hold DROP CONSTRAINT hold_status_check');
         $this->addSql(<<<'SQL'
             ALTER TABLE hold ADD CONSTRAINT hold_status_valid
-              CHECK (status IN ('active', 'used', 'expired', 'released'))
+                CHECK (status IN ('active', 'used', 'expired', 'released'))
             SQL);
         $this->addSql('ALTER TABLE orders DROP CONSTRAINT orders_status_check');
         $this->addSql(<<<'SQL'
             ALTER TABLE orders ADD CONSTRAINT orders_status_valid
-              CHECK (status IN ('open', 'completed', 'expired', 'refunded', 'released'))
+                CHECK (status IN ('open', 'completed', 'expired', 'refunded', 'released'))
             SQL);
     }
 
@@ -39,12 +39,12 @@ final class Version20261229020000 extends AbstractMigration
         $this->addSql('ALTER TABLE hold DROP CONSTRAINT hold_status_valid');
         $this->addSql(<<<'SQL'
             ALTER TABLE hold ADD CONSTRAINT hold_status_check
-              CHECK (status IN ('active', 'used', 'expired'))
+                CHECK (status IN ('active', 'used', 'expired'))
             SQL);
         $this->addSql('ALTER TABLE orders DROP CONSTRAINT orders_status_valid');
         $this->addSql(<<<'SQL'
             ALTER TABLE orders ADD CONSTRAINT orders_status_check
-              CHECK (status IN ('open', 'completed', 'expired', 'refunded'))
+                CHECK (status IN ('open', 'completed', 'expired', 'refunded'))
             SQL);
     }
 }

@@ -32,8 +32,8 @@ final class SchemaRulesTest extends DatabaseTestCase
 
         $this->db->executeStatement(<<<'SQL'
             UPDATE distances
-               SET spots_taken = capacity + 1
-             WHERE id = :id
+                SET spots_taken = capacity + 1
+                WHERE id = :id
             SQL, ['id' => $distanceId]);
     }
 
@@ -46,8 +46,8 @@ final class SchemaRulesTest extends DatabaseTestCase
 
         $this->db->executeStatement(<<<'SQL'
             UPDATE distances
-               SET spots_taken = -1
-             WHERE id = :id
+                SET spots_taken = -1
+                WHERE id = :id
             SQL, ['id' => $distanceId]);
     }
 
@@ -73,8 +73,8 @@ final class SchemaRulesTest extends DatabaseTestCase
 
         self::assertSame(2, $this->db->fetchOne(<<<'SQL'
             SELECT count(*)
-              FROM holds
-             WHERE account_id = :account_id
+                FROM holds
+                WHERE account_id = :account_id
             SQL, ['account_id' => $accountId]));
     }
 
@@ -101,7 +101,7 @@ final class SchemaRulesTest extends DatabaseTestCase
         $this->db->executeStatement(
             <<<'SQL'
                 INSERT INTO holds (order_id, account_id, distance_id, status, expires_at)
-                VALUES (:order_id, :account_id, :distance_id, 'active', now() + interval '10 minutes')
+                    VALUES (:order_id, :account_id, :distance_id, 'active', now() + interval '10 minutes')
                 SQL,
             ['order_id' => $orderId, 'account_id' => $otherId, 'distance_id' => $distanceId],
         );
@@ -122,8 +122,8 @@ final class SchemaRulesTest extends DatabaseTestCase
         return $this->db->fetchOne(
             <<<'SQL'
                 INSERT INTO orders (account_id, price_cents, status, created_at)
-                VALUES (:account_id, :price_cents, 'open', now())
-                RETURNING id
+                    VALUES (:account_id, :price_cents, 'open', now())
+                    RETURNING id
                 SQL,
             ['account_id' => $accountId, 'price_cents' => $priceCents],
         );
@@ -136,7 +136,7 @@ final class SchemaRulesTest extends DatabaseTestCase
         $this->db->executeStatement(
             <<<'SQL'
                 INSERT INTO holds (order_id, account_id, distance_id, status, expires_at)
-                VALUES (:order_id, :account_id, :distance_id, :status, now() + interval '10 minutes')
+                    VALUES (:order_id, :account_id, :distance_id, :status, now() + interval '10 minutes')
                 SQL,
             ['order_id' => $orderId, 'account_id' => $accountId, 'distance_id' => $distanceId, 'status' => $status],
         );

@@ -20,10 +20,10 @@ final class Version20261229010000 extends AbstractMigration
         // It would create the table itself on first use; this keeps it in migrations.
         $this->addSql(<<<'SQL'
             CREATE TABLE cache_items (
-              item_id VARCHAR(255) NOT NULL PRIMARY KEY,
-              item_data BYTEA NOT NULL,
-              item_lifetime INTEGER DEFAULT NULL,
-              item_time INTEGER NOT NULL
+                item_id VARCHAR(255) NOT NULL PRIMARY KEY,
+                item_data BYTEA NOT NULL,
+                item_lifetime INTEGER DEFAULT NULL,
+                item_time INTEGER NOT NULL
             )
             SQL);
     }

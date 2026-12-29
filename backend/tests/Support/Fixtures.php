@@ -67,8 +67,8 @@ final class Fixtures
         $sql = sprintf(
             <<<'SQL'
                 INSERT INTO %s (%s)
-                VALUES (%s)
-                RETURNING id
+                    VALUES (%s)
+                    RETURNING id
                 SQL,
             $this->db->quoteSingleIdentifier($table),
             implode(', ', $columns),

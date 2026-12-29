@@ -55,7 +55,7 @@ final class SessionLifetimeTest extends DatabaseTestCase
     {
         $this->db->executeStatement(<<<'SQL'
             UPDATE sessions
-               SET sess_lifetime = :sess_lifetime
+                SET sess_lifetime = :sess_lifetime
             SQL, ['sess_lifetime' => $time]);
     }
 
@@ -63,7 +63,7 @@ final class SessionLifetimeTest extends DatabaseTestCase
     {
         $expiry = (int) $this->db->fetchOne(<<<'SQL'
             SELECT sess_lifetime
-              FROM sessions
+                FROM sessions
             SQL);
 
         // A few seconds of slack for the clock moving during the test.
