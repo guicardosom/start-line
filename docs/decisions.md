@@ -4,7 +4,7 @@ Dec 27, 2026 · @Gui
 
 ## Summary
 
-Sixteen decisions shape version 1, and all of them are accepted. The [requirements](https://claude.ai/artifact/3sGQsMUeRL7cHSkNRWX6Wn) say what the system must do, and the [design document](https://claude.ai/artifact/HUhXGSVrKe728Q8JJh1sqL) shows how these decisions fit together.
+Seventeen decisions shape version 1, and all of them are accepted. The [requirements](https://claude.ai/artifact/3sGQsMUeRL7cHSkNRWX6Wn) say what the system must do, and the [design document](https://claude.ai/artifact/HUhXGSVrKe728Q8JJh1sqL) shows how these decisions fit together.
 
 | ID | Decision | Status | Date |
 | --- | --- | --- | --- |
@@ -24,6 +24,7 @@ Sixteen decisions shape version 1, and all of them are accepted. The [requiremen
 | D-14 | Use Doctrine DBAL and Migrations, not the ORM | Accepted | Dec 27, 2026 |
 | D-15 | Limit sign-in attempts in the app, counted in PostgreSQL | Accepted | Dec 28, 2026 |
 | D-16 | Give a released hold its own status | Accepted | Dec 28, 2026 |
+| D-17 | Run the tests in GitHub Actions | Accepted | Dec 29, 2026 |
 
 ## Architecture and stack
 
@@ -135,6 +136,18 @@ This relates to D-13 only by name. Symfony’s cache interface is used as storag
 **Kept after the first load test (Dec 28, 2026):** the limits are unchanged. The load test signs its 5,000 runners in beforehand, 20 at a time, so none is refused; the rush itself has no sign-ins, so its 60 PHP workers don’t meet these limits.
 
 **Revisit when:** one address needs more than 25 sign-ins at once, which more than 25 PHP workers make possible; a connection pooler is added; requests pile up waiting for the lock; the app runs behind a proxy that hides the runner’s address; real users share an address and get blocked; or guessing spread across many addresses appears.
+
+### D-17: Run the tests in GitHub Actions
+
+**Decision:** every pull request, and every push to `main`, runs `make up` and `make test` on a GitHub-hosted runner.
+
+**Alternatives:** run the tests only on the local computer.
+
+**Why:** it shows that the project starts and passes on a clean machine, without files or volumes left over from development. Standard runners are free for a public repository.
+
+**Cost:** a dependency on GitHub, and a workflow to keep up to date. Load tests stay local (D-3), because shared runners give noisy timings.
+
+**Revisit when:** the repository becomes private and the free minutes run out, or runs become slow or unreliable.
 
 ## Registration and payment
 

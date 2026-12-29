@@ -1,0 +1,22 @@
+# Runs "make test" on a clean machine (D-17). Load tests stay local: shared runners
+# give noisy timings.
+name: test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: make up
+      - run: make test
+      - if: failure()
+        run: docker compose logs --no-color
