@@ -15,7 +15,7 @@ Add a header only when it tells the reader something the name and signature don'
 **Class:**
 ```php
 /**
- * Purpose: HTTP endpoints for creating accounts, signing in and signing out.
+ * Purpose: The only application code that changes spots_taken.
  */
 ```
 
@@ -51,13 +51,6 @@ Leave out any that would say "none".
 | `Implements:` | Requirement or decision IDs from `docs/`. | `SYS-2, D-6` |
 
 A class header may also explain what the class deliberately does not do, or what responsibility it exclusively owns.
-
-Example:
-```php
-/**
- * Purpose: The only code that changes spots_taken.
- */
-```
 
 ## Inline comments
 
