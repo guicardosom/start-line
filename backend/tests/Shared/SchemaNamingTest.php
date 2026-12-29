@@ -5,8 +5,6 @@ namespace App\Tests\Shared;
 use App\Tests\Support\DatabaseTestCase;
 
 /**
- * Purpose: Tests that the schema follows the naming rules in CLAUDE.md.
- *
  * They are checked against the real database, so that a later migration can't quietly
  * break them.
  */

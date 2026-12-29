@@ -13,20 +13,10 @@ use Monolog\LogRecord;
 #[AsMonologProcessor]
 final class RequestIdLogProcessor
 {
-    /**
-     * Purpose: Receive the holder of the current request ID.
-     */
     public function __construct(private readonly RequestIdSubscriber $requestIds)
     {
     }
 
-    /**
-     * Purpose: Tag a record with the current request's ID.
-     *
-     * @param LogRecord $record The record about to be written.
-     *
-     * @return LogRecord The same record; unchanged outside a request.
-     */
     public function __invoke(LogRecord $record): LogRecord
     {
         $requestId = $this->requestIds->currentRequestId();

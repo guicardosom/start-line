@@ -6,9 +6,6 @@ use App\Accounts\AccountUser;
 use App\Tests\Support\DatabaseTestCase;
 use App\Tests\Support\Fixtures;
 
-/**
- * Purpose: Tests the hold and order endpoints: responses, access and release.
- */
 final class HoldApiTest extends DatabaseTestCase
 {
     private Fixtures $fixtures;

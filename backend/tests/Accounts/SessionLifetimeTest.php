@@ -6,8 +6,6 @@ use App\Tests\Support\DatabaseTestCase;
 use Symfony\Component\HttpFoundation\Session\Storage\Handler\PdoSessionHandler;
 
 /**
- * Purpose: Tests that a session expires 2 hours after its last use.
- *
  * Other tests use a mock session, so this one calls the real session handler the way PHP
  * does at the start and end of a request.
  */

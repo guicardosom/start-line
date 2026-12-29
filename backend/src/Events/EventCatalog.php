@@ -10,19 +10,11 @@ use Doctrine\DBAL\Connection;
  */
 final class EventCatalog
 {
-    /**
-     * Purpose: Receive the database connection.
-     */
     public function __construct(private readonly Connection $db)
     {
     }
 
-    /**
-     * Purpose: List every published event, including past ones.
-     * Implements: RUN-1
-     *
-     * @return list<EventSummary> Ordered by event date, soonest first.
-     */
+    /** @return list<EventSummary> Soonest first, including past events. */
     public function listPublished(): array
     {
         $rows = $this->db->fetchAllAssociative(
@@ -53,14 +45,7 @@ final class EventCatalog
         ), $rows);
     }
 
-    /**
-     * Purpose: One event with its distances and the spots left in each.
-     * Implements: RUN-1
-     *
-     * @param int $eventId The event ID.
-     *
-     * @return EventDetails|null The event, or null if it is missing or a draft.
-     */
+    /** @return EventDetails|null Null if the event is missing or a draft. */
     public function findPublished(int $eventId): ?EventDetails
     {
         $row = $this->db->fetchAssociative(
@@ -114,13 +99,7 @@ final class EventCatalog
         );
     }
 
-    /**
-     * Purpose: What is needed to hold a spot in a distance.
-     *
-     * @param int $distanceId The distance ID.
-     *
-     * @return DistanceForHold|null The distance, or null if it is missing or its event is a draft.
-     */
+    /** @return DistanceForHold|null Null if the distance is missing or its event is a draft. */
     public function distanceForHold(int $distanceId): ?DistanceForHold
     {
         $row = $this->db->fetchAssociative(

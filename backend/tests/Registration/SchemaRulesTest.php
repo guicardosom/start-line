@@ -8,8 +8,6 @@ use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 
 /**
- * Purpose: Tests that the database itself refuses data that must never exist (NFR-1, SYS-2).
- *
  * These bypass the application on purpose: the database alone must refuse.
  */
 final class SchemaRulesTest extends DatabaseTestCase

@@ -13,21 +13,12 @@ final class LoadTestSignIn
     // once from one address, so this stays below that.
     private const AT_A_TIME = 20;
 
-    /**
-     * Purpose: Receive the HTTP client.
-     */
     public function __construct(private readonly HttpClientInterface $http)
     {
     }
 
     /**
-     * Purpose: Sign every runner in, a batch at a time.
-     * Changes: The app creates one session per runner.
-     * Implements: NFR-16
-     *
-     * @param string       $baseUrl  Where the app listens.
-     * @param list<string> $emails   The runners' emails.
-     * @param string       $password The password they all share.
+     * @param list<string> $emails
      *
      * @return list<string> One "PHPSESSID=..." per email, in the same order.
      *

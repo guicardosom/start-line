@@ -15,9 +15,6 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 #[AsCommand(name: 'app:loadtest:prepare', description: 'Reset the load test database and sign in the runners')]
 final class LoadTestPrepareCommand
 {
-    /**
-     * Purpose: Receive the environment name, connection, test data and sign-in.
-     */
     public function __construct(
         #[Autowire('%kernel.environment%')]
         private readonly string $environment,
@@ -28,19 +25,8 @@ final class LoadTestPrepareCommand
     }
 
     /**
-     * Purpose: Run app:loadtest:prepare.
      * Security: Refuses unless APP_ENV is loadtest and the database name ends in _loadtest.
      * Changes: Empties the database, adds the test data and sessions, and writes the sessions file.
-     *
-     * @param OutputInterface $output       Receives refusals, then the row count of each table.
-     * @param int             $runners      How many runners to create and sign in.
-     * @param int             $spots        Capacity of the one distance.
-     * @param string          $baseUrl      Where the app listens.
-     * @param string          $sessionsFile Where to write the session cookies for k6.
-     *
-     * @return int Exit code: success, or failure if it refused to run.
-     *
-     * @throws \RuntimeException If a sign-in fails or the file can't be written.
      */
     public function __invoke(
         OutputInterface $output,
@@ -99,10 +85,7 @@ final class LoadTestPrepareCommand
     }
 
     /**
-     * Purpose: Write what k6 reads before the rush.
-     *
-     * @param string               $file     Path of the JSON file; replaced if it exists.
-     * @param array<string, mixed> $sessions Event ID, distance ID and one cookie per runner.
+     * @param array<string, mixed> $sessions
      *
      * @throws \RuntimeException If the file can't be written.
      */
@@ -116,8 +99,8 @@ final class LoadTestPrepareCommand
     }
 
     /**
-     * Purpose: Empty every table but the migration history. Touching other modules' tables is a
-     * deliberate exception to NFR-14, for a throwaway database.
+     * Purpose: Touching other modules' tables is a deliberate exception to NFR-14, for a
+     * throwaway database.
      */
     private function emptyDatabase(): void
     {
@@ -127,9 +110,7 @@ final class LoadTestPrepareCommand
         $this->db->executeStatement('TRUNCATE '.implode(', ', $quoted).' RESTART IDENTITY CASCADE');
     }
 
-    /**
-     * @return list<string> Every table in the public schema.
-     */
+    /** @return list<string> */
     private function tables(): array
     {
         return $this->db->fetchFirstColumn(<<<'SQL'

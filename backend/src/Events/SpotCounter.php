@@ -10,20 +10,13 @@ use Doctrine\DBAL\Connection;
  */
 final class SpotCounter
 {
-    /**
-     * Purpose: Receive the database connection.
-     */
     public function __construct(private readonly Connection $db)
     {
     }
 
     /**
-     * Purpose: Take one spot, if one is left.
-     * Changes: Adds 1 to spots_taken.
      * Concurrency: Runs in the caller's transaction, if any, and keeps the distance row locked
      * until that ends.
-     *
-     * @param int $distanceId The distance.
      *
      * @return bool False if sold out, or if there is no such distance.
      */
@@ -43,12 +36,7 @@ final class SpotCounter
     }
 
     /**
-     * Purpose: Return one spot.
-     * Changes: Subtracts 1 from spots_taken.
-     * Concurrency: Runs in the caller's transaction, if any.
-     * Requires: The hold being ended in that transaction is what counted the spot.
-     *
-     * @param int $distanceId The distance.
+     * Requires: The hold being ended in the same transaction is what counted the spot.
      *
      * @throws \LogicException If there was no spot to release.
      */
@@ -69,11 +57,7 @@ final class SpotCounter
         }
     }
 
-    /**
-     * Purpose: Every counter, for the counter check.
-     *
-     * @return array<int, int> Distance ID => spots taken.
-     */
+    /** @return array<int, int> Distance ID => spots taken. */
     public function allTaken(): array
     {
         // fetchAllKeyValue() turns the first column into array keys and the second into values.

@@ -8,12 +8,7 @@ namespace App\Events;
 final readonly class DistanceForHold
 {
     /**
-     * Purpose: Describe one distance.
-     *
-     * @param int                $id         The distance ID.
-     * @param int                $priceCents Current price.
-     * @param \DateTimeImmutable $opensAt    When registration opens, in UTC.
-     * @param \DateTimeImmutable $closesAt   When it closes, in UTC; closed from this instant.
+     * Times are in UTC. Registration is closed from $closesAt onwards.
      */
     public function __construct(
         public int $id,

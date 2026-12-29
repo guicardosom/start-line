@@ -4,9 +4,6 @@ namespace App\Tests\Shared;
 
 use App\Tests\Support\DatabaseTestCase;
 
-/**
- * Purpose: Tests the health check and the request ID header.
- */
 final class HealthTest extends DatabaseTestCase
 {
     public function testHealthReportsDatabase(): void

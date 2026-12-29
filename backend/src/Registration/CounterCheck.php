@@ -13,9 +13,6 @@ use Doctrine\DBAL\Connection;
  */
 final class CounterCheck
 {
-    /**
-     * Purpose: Receive the connection and the spot counter.
-     */
     public function __construct(
         private readonly Connection $db,
         private readonly SpotCounter $spots,
@@ -23,11 +20,10 @@ final class CounterCheck
     }
 
     /**
-     * Purpose: Find the distances whose counter is wrong.
      * Concurrency: One REPEATABLE READ transaction, so both counts are of the same moment.
      * Requires: Call outside a transaction.
      *
-     * @return list<CounterDifference> Empty when every counter is right.
+     * @return list<CounterDifference>
      */
     public function differences(): array
     {

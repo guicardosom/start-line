@@ -9,17 +9,10 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Psr\Clock\ClockInterface;
 
-/**
- * Purpose: Starts and releases holds, the rules for both.
- * Implements: SYS-2, SYS-3, D-5
- */
 final class HoldService
 {
     private const HOLD_LENGTH = '+10 minutes';
 
-    /**
-     * Purpose: Receive the connection, event reader, spot counter, expirer and clock.
-     */
     public function __construct(
         private readonly Connection $db,
         private readonly EventCatalog $events,
@@ -38,12 +31,6 @@ final class HoldService
      * active hold per account, even for parallel requests.
      * Requires: Call outside a transaction.
      * Implements: RUN-2, RUN-3, SYS-2, SYS-5
-     *
-     * @param int $accountId  The runner's account, taken from the session.
-     * @param int $distanceId The distance wanted.
-     *
-     * @return HoldResult Created or Existing with the hold, otherwise SoldOut,
-     *                    RegistrationClosed, HoldExists or NotFound.
      */
     public function startHold(int $accountId, int $distanceId): HoldResult
     {
@@ -90,18 +77,11 @@ final class HoldService
     }
 
     /**
-     * Purpose: Give up the account's own active hold and return its spot at once.
-     * Changes: Marks the hold and its order released and releases the spot. An overdue hold is
-     * expired instead.
+     * Purpose: Give up the account's own active hold and return its spot at once. An overdue
+     * hold is expired instead.
      * Concurrency: One transaction. Only one of several releases or an expiry can win.
      * Requires: Call outside a transaction.
      * Implements: RUN-9, D-16
-     *
-     * @param int $accountId The account asking.
-     * @param int $holdId    The hold to release.
-     *
-     * @return ReleaseOutcome Released; NotActive if the account's hold already ended or is
-     *                        overdue; NotFound if the account has no such hold.
      */
     public function release(int $accountId, int $holdId): ReleaseOutcome
     {
@@ -161,10 +141,6 @@ final class HoldService
         return ReleaseOutcome::NotActive;
     }
 
-    /**
-     * Purpose: Write the order and hold and take the spot, in one transaction. Nothing is kept
-     * if the distance is sold out.
-     */
     private function createHold(int $accountId, DistanceForHold $distance, \DateTimeImmutable $now): HoldResult
     {
         // Whole seconds, so this answer and a later repeat show exactly the same time.
@@ -204,9 +180,6 @@ final class HoldService
         return new HoldResult(HoldOutcome::Created, new HoldView($holdId, $orderId, $distance->id, $distance->priceCents, $expiresAt));
     }
 
-    /**
-     * @return HoldView|null The account's active hold, overdue or not.
-     */
     private function activeHold(int $accountId): ?HoldView
     {
         $row = $this->db->fetchAssociative(

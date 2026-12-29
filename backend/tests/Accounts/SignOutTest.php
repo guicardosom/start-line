@@ -13,8 +13,6 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 /**
- * Purpose: Tests that signing out starts the session before destroying it.
- *
  * The test environment's mock session starts itself when invalidated; PHP's real one
  * doesn't, and then silently keeps the stored session. So this checks the order of the two
  * calls.

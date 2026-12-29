@@ -14,30 +14,18 @@ use Symfony\Component\Security\Http\Attribute\CurrentUser;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 /**
- * Purpose: HTTP endpoints for holding a spot and releasing it.
- * Access: Signed-in runners. Not signed in gives 401, another role 403; #[IsGranted] is
- * Symfony's [Authorize(Roles = "...")].
- * Implements: RUN-2, RUN-9
+ * Access: Signed-in runners. Not signed in gives 401, another role 403.
  */
 #[IsGranted('ROLE_RUNNER')]
 final class HoldController
 {
-    /**
-     * Purpose: Receive the hold service.
-     */
     public function __construct(private readonly HoldService $holds)
     {
     }
 
     /**
-     * Purpose: Hold a spot in a distance for the signed-in runner.
      * Security: The account always comes from the session, never from the body.
-     * Changes: As HoldService::startHold().
-     * Concurrency: A repeat returns the same hold while it lasts.
      * Implements: RUN-2, RUN-3, RUN-8, SYS-2
-     *
-     * @param Request     $request JSON body with distanceId, an integer.
-     * @param AccountUser $user    The signed-in runner.
      *
      * @return JsonResponse 201 with the new hold, 200 with the existing one, or 409 sold_out,
      *                      registration_closed or hold_exists.
@@ -70,17 +58,10 @@ final class HoldController
     }
 
     /**
-     * Purpose: Give up the runner's own hold.
-     * Access: Signed-in runner, own holds only; others get 404.
-     * Changes: As HoldService::release().
+     * Access: Own holds only; others get 404.
      * Implements: RUN-9, D-16
      *
-     * @param int         $id   The hold ID.
-     * @param AccountUser $user The signed-in runner.
-     *
      * @return Response 204, or 409 hold_not_active if the hold already ended.
-     *
-     * @throws NotFoundHttpException If the runner has no such hold.
      */
     #[Route('/holds/{id}', methods: ['DELETE'], requirements: ['id' => '\d{1,18}'])]
     public function release(int $id, #[CurrentUser] AccountUser $user): Response
@@ -92,9 +73,6 @@ final class HoldController
         };
     }
 
-    /**
-     * Purpose: The hold as the API shows it, with the expiry in UTC.
-     */
     private function hold(HoldView $hold, int $status): JsonResponse
     {
         return new JsonResponse([

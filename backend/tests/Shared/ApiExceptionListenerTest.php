@@ -12,9 +12,6 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Component\Security\Core\Exception\AuthenticationException;
 
-/**
- * Purpose: Tests the exception listener on its own.
- */
 final class ApiExceptionListenerTest extends TestCase
 {
     #[DataProvider('securityExceptions')]
@@ -23,11 +20,7 @@ final class ApiExceptionListenerTest extends TestCase
         self::assertNull($this->handle($exception)->getResponse());
     }
 
-    /**
-     * Purpose: Exceptions that Symfony's security must handle.
-     *
-     * @return iterable<array{\Throwable}>
-     */
+    /** @return iterable<array{\Throwable}> */
     public static function securityExceptions(): iterable
     {
         yield [new AccessDeniedException()];
@@ -43,11 +36,7 @@ final class ApiExceptionListenerTest extends TestCase
         self::assertSame('{"error":"'.$code.'"}', $response->getContent());
     }
 
-    /**
-     * Purpose: Statuses with the status and error code each must produce.
-     *
-     * @return iterable<array{int, int, string}>
-     */
+    /** @return iterable<array{int, int, string}> */
     public static function statuses(): iterable
     {
         yield [401, 401, 'not_signed_in'];

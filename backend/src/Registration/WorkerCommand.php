@@ -24,9 +24,6 @@ final class WorkerCommand
 
     private bool $stopping = false;
 
-    /**
-     * Purpose: Receive the expirer, counter check, connection and logger.
-     */
     public function __construct(
         private readonly HoldExpirer $expirer,
         private readonly CounterCheck $counterCheck,
@@ -36,16 +33,8 @@ final class WorkerCommand
     }
 
     /**
-     * Purpose: Run app:worker: expire holds every 10 seconds and check the counters every 60,
-     * until SIGTERM or SIGINT.
-     * Changes: As HoldExpirer::expireOverdue(); differences are only logged.
-     * Implements: NFR-7
-     *
-     * @param OutputInterface $output Receives memory use when rounds is given.
-     * @param int             $rounds If above 0, run every job this many times without waiting,
-     *                                then exit.
-     *
-     * @return int Exit code 0.
+     * Purpose: Expire holds every 10 seconds and check the counters every 60, until SIGTERM or
+     * SIGINT. With --rounds, run every job that many times without waiting, then exit.
      */
     public function __invoke(
         OutputInterface $output,
@@ -89,7 +78,7 @@ final class WorkerCommand
     }
 
     /**
-     * Purpose: The loop above without its waiting, to check that a long-lived process doesn't grow.
+     * Purpose: The loop without its waiting, to check that a long-lived process doesn't grow.
      */
     private function runRounds(int $rounds, OutputInterface $output): int
     {
@@ -106,9 +95,6 @@ final class WorkerCommand
         return Command::SUCCESS;
     }
 
-    /**
-     * Purpose: Run one job, so that its failure is logged and the worker carries on.
-     */
     private function run(string $job, \Closure $work): void
     {
         try {

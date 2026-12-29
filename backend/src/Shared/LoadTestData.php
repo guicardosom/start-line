@@ -17,9 +17,6 @@ final class LoadTestData
     // Made-up accounts in a database that only exists on this machine. Not a secret.
     public const PASSWORD = 'load test password';
 
-    /**
-     * Purpose: Receive the connection, account storage, password hashers and event setup.
-     */
     public function __construct(
         private readonly Connection $db,
         private readonly AccountRepository $accounts,
@@ -29,15 +26,9 @@ final class LoadTestData
     }
 
     /**
-     * Purpose: Add the organizer, the event, its distance and the runners.
-     * Changes: Adds rows to an empty database.
-     * Concurrency: One transaction.
-     * Requires: None of these accounts exists yet.
+     * Requires: An empty database.
      *
-     * @param int $runners How many runner accounts to add, all with the password PASSWORD.
-     * @param int $spots   The capacity of the distance.
-     *
-     * @return array{eventId: int, distanceId: int, emails: list<string>} What k6 and the sign-in need.
+     * @return array{eventId: int, distanceId: int, emails: list<string>}
      */
     public function create(int $runners, int $spots): array
     {

@@ -13,10 +13,6 @@ use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 
-/**
- * Purpose: Tests account creation, sign-in and sign-out through the API, and that no
- * email or password reaches the logs.
- */
 final class AccountApiTest extends DatabaseTestCase
 {
     private const EMAIL = 'ana@example.com';
@@ -61,11 +57,7 @@ final class AccountApiTest extends DatabaseTestCase
             SQL));
     }
 
-    /**
-     * Purpose: Bodies that must not create an account.
-     *
-     * @return iterable<string, array{0: string, 1?: string}> Body and, if not JSON, content type.
-     */
+    /** @return iterable<string, array{0: string, 1?: string}> */
     public static function invalidAccounts(): iterable
     {
         $valid = ['email' => self::EMAIL, 'password' => self::PASSWORD, 'role' => 'runner'];
@@ -173,12 +165,7 @@ final class AccountApiTest extends DatabaseTestCase
         $this->assertError($status, $code);
     }
 
-    /**
-     * Purpose: Sign-in requests that must fail.
-     *
-     * @return iterable<string, array{0: string, 1: int, 2: string, 3?: string}> Body, status,
-     *         error code and, if not JSON, content type.
-     */
+    /** @return iterable<string, array{0: string, 1: int, 2: string, 3?: string}> */
     public static function unusableSignIns(): iterable
     {
         $valid = json_encode(['email' => self::EMAIL, 'password' => self::PASSWORD]);

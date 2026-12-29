@@ -6,11 +6,11 @@ The intended reader knows C#/.NET well but is less familiar with PHP and Symfony
 
 ## Headers on classes and methods
 
-Every class and every public method gets a `/** */` block using PHP's standard PHPDoc format, so editors display documentation on hover.
+Add a header only when it tells the reader something the name and signature don't. Headers use PHP's standard PHPDoc format (`/** */`), so editors show them on hover.
 
-Private and protected methods get documentation when their purpose, behavior, or constraints aren't obvious.
-
-Test methods are the exception: their names should clearly describe what they check.
+- **Classes:** when the name doesn't explain the class's responsibility or its limits.
+- **Methods:** when a caller can't tell from the signature about side effects, transaction rules, access, the possible outcomes or the errors.
+- **Skip:** constructors that only receive dependencies, migration boilerplate, obvious getters and lookups, and test classes and methods whose names say what they check.
 
 **Class:**
 ```php
@@ -32,15 +32,14 @@ Test methods are the exception: their names should clearly describe what they ch
  */
 ```
 
-- `Purpose:` Says what it does for the caller, in one or two sentences.
-- `@param`: Explains what the value means, its units, or allowed values. Don't just restate the type.
-- `@return`: Describes what comes back in each case, including meaningful status codes or result variations. Leave it out for `void`.
-- `@throws`: Documents exceptions that are part of the method's meaningful contract. Leave it out if there are none.
-- Constructors that only receive dependencies don't need `@param` descriptions.
+- `Purpose:` Says what it does for the caller, in one or two sentences. Leave it out if it would only repeat the name, and give just the lines below that apply.
+- `@param`: Only when it adds meaning (units, allowed values) or a type PHP can't express, such as `list<string>`.
+- `@return`: Only when the cases or status codes aren't clear from the type, or the type needs more detail than PHP can express.
+- `@throws`: Documents exceptions that are part of the method's meaningful contract.
 
 ### Extra lines, only when they apply
 
-Put these under `Purpose`. Leave out any that would say "none".
+Leave out any that would say "none".
 
 | Line | What to say | Example |
 |---|---|---|

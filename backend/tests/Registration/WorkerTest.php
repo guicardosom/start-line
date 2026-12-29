@@ -25,9 +25,6 @@ use Symfony\Component\Console\Output\NullOutput;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Process\Process;
 
-/**
- * Purpose: Tests expiry, the counter check and the long-running worker.
- */
 final class WorkerTest extends DatabaseTestCase
 {
     private Fixtures $fixtures;

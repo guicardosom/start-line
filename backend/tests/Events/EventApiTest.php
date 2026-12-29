@@ -6,9 +6,6 @@ use App\Events\EventCatalog;
 use App\Tests\Support\DatabaseTestCase;
 use App\Tests\Support\Fixtures;
 
-/**
- * Purpose: Tests browsing events, and what the event reader gives Registration.
- */
 final class EventApiTest extends DatabaseTestCase
 {
     private Fixtures $fixtures;

@@ -81,21 +81,11 @@ final class Version20261229030000 extends AbstractMigration
         'hold' => ['id', 'order_id', 'account_id', 'distance_id', 'status', 'expires_at'],
     ];
 
-    /**
-     * Purpose: Describe the migration in Doctrine's listings.
-     *
-     * @return string One sentence.
-     */
     public function getDescription(): string
     {
         return 'Rename tables, constraints and indexes to the naming rules in CLAUDE.md';
     }
 
-    /**
-     * Purpose: Apply the change.
-     *
-     * @param Schema $schema Not used: the SQL is written by hand.
-     */
     public function up(Schema $schema): void
     {
         foreach (self::TABLES as $old => $new) {
@@ -115,11 +105,6 @@ final class Version20261229030000 extends AbstractMigration
         }
     }
 
-    /**
-     * Purpose: Undo the change.
-     *
-     * @param Schema $schema Not used: the SQL is written by hand.
-     */
     public function down(Schema $schema): void
     {
         foreach (self::INDEXES as $old => $new) {

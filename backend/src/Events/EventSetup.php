@@ -10,23 +10,12 @@ use Doctrine\DBAL\Connection;
  */
 final class EventSetup
 {
-    /**
-     * Purpose: Receive the database connection.
-     */
     public function __construct(private readonly Connection $db)
     {
     }
 
     /**
      * Purpose: Add a published event in Toronto, dated a month after registration closes.
-     * Changes: Adds one event.
-     *
-     * @param int                $organizerId Account that owns the event.
-     * @param string             $name        Event name.
-     * @param \DateTimeImmutable $opensAt     When registration opens.
-     * @param \DateTimeImmutable $closesAt    When it closes; must be after it opens.
-     *
-     * @return int The new event ID.
      */
     public function createPublishedEvent(int $organizerId, string $name, \DateTimeImmutable $opensAt, \DateTimeImmutable $closesAt): int
     {
@@ -46,17 +35,6 @@ final class EventSetup
         );
     }
 
-    /**
-     * Purpose: Add a distance to an event.
-     * Changes: Adds one distance with no spots taken.
-     *
-     * @param int    $eventId    The event it belongs to.
-     * @param string $name       Such as "10K".
-     * @param int    $priceCents Price; zero or more.
-     * @param int    $capacity   Number of spots; zero or more.
-     *
-     * @return int The new distance ID.
-     */
     public function addDistance(int $eventId, string $name, int $priceCents, int $capacity): int
     {
         return (int) $this->db->fetchOne(
