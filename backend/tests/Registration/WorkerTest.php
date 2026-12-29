@@ -14,6 +14,7 @@ use App\Tests\Support\DatabaseTestCase;
 use App\Tests\Support\Fixtures;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Tools\DsnParser;
 use Monolog\Handler\TestHandler;
 use Monolog\Logger;
 use Psr\Clock\ClockInterface;
@@ -395,7 +396,7 @@ final class WorkerTest extends DatabaseTestCase
         $this->overdue($holdId, 1);
         $testUrl = self::urlForDatabase($_SERVER['DATABASE_URL'], $this->db->getDatabase());
         // The child must never be able to reach the development data.
-        self::assertStringEndsWith('_test', $this->db->getDatabase());
+        self::assertStringEndsWith('_test', self::databaseOf($testUrl));
         $worker = new Process(['php', 'bin/console', 'app:worker', '--rounds=600'], env: [
             'APP_ENV' => 'dev',
             'APP_DEBUG' => '1',
@@ -422,12 +423,30 @@ final class WorkerTest extends DatabaseTestCase
                 self::urlForDatabase("postgresql://u:p@db:5432/{$development}?serverVersion=18", 'app_test'),
             );
         }
+
+        // DBAL lets a "dbname" option win over the path, wherever it is in the query.
+        foreach (['?dbname=myapp', '?serverVersion=18&dbname=myapp', '?dbname=myapp&serverVersion=18', '?dbname=a&dbname=b'] as $query) {
+            $url = self::urlForDatabase('postgresql://u:p@db:5432/app'.$query, 'app_test');
+
+            self::assertSame('app_test', self::databaseOf($url), $query);
+        }
     }
 
     private static function urlForDatabase(string $url, string $database): string
     {
-        // The path is the database name, whatever it was; the query string stays.
-        return preg_replace('~^([^:]+://[^/]+/)[^?]*~', '${1}'.$database, $url);
+        // The path is the database name, whatever it was. A "dbname" option would override it,
+        // so that goes; the rest of the query string stays.
+        $url = preg_replace('~^([^:]+://[^/]+/)[^?]*~', '${1}'.$database, $url);
+
+        return preg_replace(['~(?<=[?&])dbname=[^&]*&?~', '~[?&]$~'], '', $url);
+    }
+
+    /**
+     * The database DBAL would connect to.
+     */
+    private static function databaseOf(string $url): string
+    {
+        return (new DsnParser(['postgresql' => 'pdo_pgsql']))->parse($url)['dbname'];
     }
 
     /**

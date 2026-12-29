@@ -18,7 +18,7 @@ up: backend/.env.local
 # once and kept: the sign-in limiter refuses to work without one.
 .PHONY: backend/.env.local
 backend/.env.local:
-	@grep -qs "^APP_SECRET=[\"']*[^\"'[:space:]]" $@ || { \
+	@grep -qsE "^APP_SECRET=(\"[^\"]|'[^']|[^\"'[:space:]])" $@ || { \
 		{ [ -z "$$(tail -c1 $@ 2>/dev/null)" ] || echo >> $@; } && \
 		echo "APP_SECRET=$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')" >> $@ && \
 		echo "Generated APP_SECRET in $@"; }
@@ -31,6 +31,7 @@ migrate:
 
 # Needs "make up" first. Tests use their own database, app_test.
 test:
+	bash docker/tests/app-secret.sh
 	$(CONSOLE) doctrine:database:create --env=test --if-not-exists
 	$(CONSOLE) doctrine:migrations:migrate --env=test --no-interaction --allow-no-migration
 	docker compose exec app php bin/phpunit
