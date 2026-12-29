@@ -20,9 +20,9 @@ final class AccountRepository
         $id = $this->db->fetchOne(
             <<<'SQL'
                 INSERT INTO accounts (email, password_hash, role)
-                    VALUES (:email, :password_hash, :role)
-                    ON CONFLICT (lower(email)) DO NOTHING
-                    RETURNING id
+                VALUES (:email, :password_hash, :role)
+                ON CONFLICT (lower(email)) DO NOTHING
+                RETURNING id;
                 SQL,
             ['email' => $email, 'password_hash' => $passwordHash, 'role' => $role],
         );
@@ -35,9 +35,12 @@ final class AccountRepository
     {
         return $this->toUser($this->db->fetchAssociative(
             <<<'SQL'
-                SELECT id, password_hash, role
-                    FROM accounts
-                    WHERE lower(email) = lower(:email)
+                SELECT
+                    id,
+                    password_hash,
+                    role
+                FROM accounts
+                WHERE lower(email) = lower(:email);
                 SQL,
             ['email' => $email],
         ));
@@ -47,9 +50,12 @@ final class AccountRepository
     {
         return $this->toUser($this->db->fetchAssociative(
             <<<'SQL'
-                SELECT id, password_hash, role
-                    FROM accounts
-                    WHERE id = :id
+                SELECT
+                    id,
+                    password_hash,
+                    role
+                FROM accounts
+                WHERE id = :id;
                 SQL,
             ['id' => $id],
         ));

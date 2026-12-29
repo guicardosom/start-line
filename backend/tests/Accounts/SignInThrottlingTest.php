@@ -90,8 +90,10 @@ final class SignInThrottlingTest extends DatabaseTestCase
         $this->signIn('nobody@example.com', 'wrong-password-1');
 
         $rows = $this->db->fetchAllNumeric(<<<'SQL'
-            SELECT item_id, encode(item_data, 'escape')
-                FROM cache_items
+            SELECT
+                item_id,
+                encode(item_data, 'escape')
+            FROM cache_items;
             SQL);
 
         // One counter for the address, one for the email and address together.

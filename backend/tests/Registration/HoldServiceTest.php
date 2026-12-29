@@ -61,14 +61,15 @@ final class HoldServiceTest extends DatabaseTestCase
 
         $this->db->executeStatement(<<<'SQL'
             UPDATE distances
-                SET price_cents = 9900
-                WHERE id = :id
+            SET price_cents = 9900
+            WHERE id = :id;
             SQL, ['id' => $this->distanceId]);
 
         self::assertSame(4500, $this->db->fetchOne(<<<'SQL'
-            SELECT price_cents
-                FROM orders
-                WHERE id = :id
+            SELECT
+                price_cents
+            FROM orders
+            WHERE id = :id;
             SQL, ['id' => $orderId]));
         self::assertSame(4500, $this->start()->hold->priceCents);
     }
@@ -198,9 +199,10 @@ final class HoldServiceTest extends DatabaseTestCase
         $this->start();
         $this->holds->startHold($this->fixtures->account('other@example.com'), $this->distanceId);
         $holdId = $this->db->fetchOne(<<<'SQL'
-            SELECT id
-                FROM holds
-                WHERE account_id = :account_id
+            SELECT
+                id
+            FROM holds
+            WHERE account_id = :account_id;
             SQL, ['account_id' => $this->accountId]);
         $this->clock->sleep(600);
 
@@ -213,8 +215,9 @@ final class HoldServiceTest extends DatabaseTestCase
     {
         $this->start();
         $holdId = $this->db->fetchOne(<<<'SQL'
-            SELECT id
-                FROM holds
+            SELECT
+                id
+            FROM holds;
             SQL);
         $this->clock->sleep(599);
 
@@ -229,8 +232,9 @@ final class HoldServiceTest extends DatabaseTestCase
 
         self::assertSame(ReleaseOutcome::NotActive, $this->holds->release($this->accountId, $holdId));
         self::assertSame('expired', $this->db->fetchOne(<<<'SQL'
-            SELECT status
-                FROM holds
+            SELECT
+                status
+            FROM holds;
             SQL));
         self::assertSame(0, $this->spotsTaken($this->distanceId));
     }
@@ -309,18 +313,20 @@ final class HoldServiceTest extends DatabaseTestCase
     private function spotsTaken(int $distanceId): int
     {
         return $this->db->fetchOne(<<<'SQL'
-            SELECT spots_taken
-                FROM distances
-                WHERE id = :id
+            SELECT
+                spots_taken
+            FROM distances
+            WHERE id = :id;
             SQL, ['id' => $distanceId]);
     }
 
     private function orderStatus(int $orderId): string
     {
         return $this->db->fetchOne(<<<'SQL'
-            SELECT status
-                FROM orders
-                WHERE id = :id
+            SELECT
+                status
+            FROM orders
+            WHERE id = :id;
             SQL, ['id' => $orderId]);
     }
 
@@ -330,21 +336,24 @@ final class HoldServiceTest extends DatabaseTestCase
     private function holdRows(): array
     {
         return $this->db->fetchAllAssociative(<<<'SQL'
-            SELECT *
-                FROM holds
-                ORDER BY id
+            SELECT
+                *
+            FROM holds
+            ORDER BY id;
             SQL);
     }
 
     private function assertNoRows(): void
     {
         self::assertSame(0, $this->db->fetchOne(<<<'SQL'
-            SELECT count(*)
-                FROM orders
+            SELECT
+                count(*)
+            FROM orders;
             SQL));
         self::assertSame(0, $this->db->fetchOne(<<<'SQL'
-            SELECT count(*)
-                FROM holds
+            SELECT
+                count(*)
+            FROM holds;
             SQL));
     }
 }

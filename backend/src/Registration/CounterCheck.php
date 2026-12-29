@@ -32,10 +32,12 @@ final class CounterCheck
             $counters = $this->spots->allTaken();
             $holds = $this->db->fetchAllKeyValue(
                 <<<'SQL'
-                    SELECT distance_id, count(*)
-                        FROM holds
-                        WHERE status = 'active'
-                        GROUP BY distance_id
+                    SELECT
+                        distance_id,
+                        count(*)
+                    FROM holds
+                    WHERE status = 'active'
+                    GROUP BY distance_id;
                     SQL,
             );
 

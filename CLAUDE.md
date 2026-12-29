@@ -68,16 +68,22 @@ PHP, Composer and k6 run in containers. Don't install them on my machine.
 
 - Keywords uppercase. Constraints and indexes are always named.
 - Query parameters are named (`:id`), not positional (`?`).
-- Each clause starts a new line, and every continuation line is indented 4
-  spaces (4 more inside parentheses):
+- Multi-line queries look like this:
 
   ```sql
-  SELECT h.id, h.expires_at, o.price_cents
-      FROM holds h
-      JOIN orders o ON o.id = h.order_id
-      WHERE h.account_id = :account
-      AND h.status = 'active'
+  SELECT
+      o.id,
+      o.created_at,
+      u.email
+  FROM orders AS o
+  INNER JOIN users AS u
+      ON u.id = o.user_id
+  WHERE o.status = 'completed';
   ```
+
+  `SELECT` stands alone with one column per line. Clauses start at the left
+  margin. `ON`, `AND` and `OR` are indented 4 spaces. Write `INNER JOIN` and
+  `AS` out, and end with a semicolon.
 
 - `sessions` and `cache_items` keep the table and column names Symfony expects.
 - Exception: `events.organizer_id` references `accounts` but is named for the

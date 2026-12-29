@@ -98,8 +98,8 @@ final class HoldConcurrencyTest extends DatabaseTestCase
         $expiresAt = new \DateTimeImmutable('+5 seconds');
         $this->db->executeStatement(<<<'SQL'
             UPDATE holds
-                SET expires_at = :expires_at
-                WHERE id = :id
+            SET expires_at = :expires_at
+            WHERE id = :id;
             SQL, ['expires_at' => $expiresAt->format('Y-m-d\TH:i:s.uP'), 'id' => $holdId]);
 
         $release = new Process(['php', 'bin/console', 'app:hold:release', (string) $accountId, (string) $holdId, '--env=test']);
@@ -109,10 +109,11 @@ final class HoldConcurrencyTest extends DatabaseTestCase
         try {
             // The gate: both can still read the hold, but neither can update it.
             $this->db->fetchOne(<<<'SQL'
-                SELECT id
-                    FROM holds
-                    WHERE id = :id
-                    FOR UPDATE
+                SELECT
+                    id
+                FROM holds
+                WHERE id = :id
+                FOR UPDATE;
                 SQL, ['id' => $holdId]);
 
             $release->start();
@@ -131,9 +132,10 @@ final class HoldConcurrencyTest extends DatabaseTestCase
         // The release was first in the queue for the row, so it wins; the expiry gets nothing.
         self::assertSame(['Released', '0'], [trim($release->getOutput()), trim($expiry->getOutput())], $release->getErrorOutput().$expiry->getErrorOutput());
         self::assertSame('released', $this->db->fetchOne(<<<'SQL'
-            SELECT status
-                FROM holds
-                WHERE id = :id
+            SELECT
+                status
+            FROM holds
+            WHERE id = :id;
             SQL, ['id' => $holdId]));
         $this->assertSpots($distanceId, 3);
     }
@@ -150,10 +152,11 @@ final class HoldConcurrencyTest extends DatabaseTestCase
             $this->db->executeStatement('SELECT pg_stat_clear_snapshot()');
             $waiting = $this->db->fetchOne(
                 <<<'SQL'
-                    SELECT count(*)
-                        FROM pg_stat_activity
-                        WHERE datname = current_database()
-                        AND wait_event_type = 'Lock'
+                    SELECT
+                        count(*)
+                    FROM pg_stat_activity
+                    WHERE datname = current_database()
+                        AND wait_event_type = 'Lock';
                     SQL,
             );
         } while ($waiting < $count && microtime(true) < $deadline);
@@ -195,32 +198,37 @@ final class HoldConcurrencyTest extends DatabaseTestCase
     private function assertSpots(int $distanceId, int $expected): void
     {
         self::assertSame($expected, $this->db->fetchOne(<<<'SQL'
-            SELECT count(*)
-                FROM holds
-                WHERE status = 'active'
+            SELECT
+                count(*)
+            FROM holds
+            WHERE status = 'active';
             SQL));
         self::assertSame($expected, $this->db->fetchOne(<<<'SQL'
-            SELECT spots_taken
-                FROM distances
-                WHERE id = :id
+            SELECT
+                spots_taken
+            FROM distances
+            WHERE id = :id;
             SQL, ['id' => $distanceId]));
     }
 
     private function assertHeld(int $distanceId, int $expected): void
     {
         self::assertSame($expected, $this->db->fetchOne(<<<'SQL'
-            SELECT count(*)
-                FROM holds
-                WHERE status = 'active'
+            SELECT
+                count(*)
+            FROM holds
+            WHERE status = 'active';
             SQL));
         self::assertSame($expected, $this->db->fetchOne(<<<'SQL'
-            SELECT count(*)
-                FROM orders
+            SELECT
+                count(*)
+            FROM orders;
             SQL));
         self::assertSame($expected, $this->db->fetchOne(<<<'SQL'
-            SELECT spots_taken
-                FROM distances
-                WHERE id = :id
+            SELECT
+                spots_taken
+            FROM distances
+            WHERE id = :id;
             SQL, ['id' => $distanceId]));
     }
 }

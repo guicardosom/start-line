@@ -68,10 +68,12 @@ final class LoadTestPrepareCommand
 
         $output->writeln(sprintf('Signed in %d runners. Rows in %s:', \count($cookies), $database));
         foreach ($this->tables() as $table) {
-            $rows = $this->db->fetchOne(<<<'SQL'
-                SELECT count(*)
-                    FROM
-                SQL.$this->db->quoteSingleIdentifier($table));
+            // A table name can't be a bound parameter, so it is quoted into the text.
+            $rows = $this->db->fetchOne(sprintf(<<<'SQL'
+                SELECT
+                    count(*)
+                FROM %s;
+                SQL, $this->db->quoteSingleIdentifier($table)));
             $output->writeln(sprintf('  %-28s %d', $table, $rows));
         }
 
@@ -107,10 +109,11 @@ final class LoadTestPrepareCommand
     private function tables(): array
     {
         return $this->db->fetchFirstColumn(<<<'SQL'
-            SELECT tablename
-                FROM pg_tables
-                WHERE schemaname = 'public'
-                ORDER BY tablename
+            SELECT
+                tablename
+            FROM pg_tables
+            WHERE schemaname = 'public'
+            ORDER BY tablename;
             SQL);
     }
 }

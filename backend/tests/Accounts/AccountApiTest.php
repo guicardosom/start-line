@@ -24,8 +24,9 @@ final class AccountApiTest extends DatabaseTestCase
 
         self::assertResponseStatusCodeSame(201);
         $id = (int) $this->db->fetchOne(<<<'SQL'
-            SELECT id
-                FROM accounts
+            SELECT
+                id
+            FROM accounts;
             SQL);
         self::assertSame(['id' => $id, 'email' => self::EMAIL, 'role' => 'runner'], $this->body());
     }
@@ -37,8 +38,9 @@ final class AccountApiTest extends DatabaseTestCase
 
         $this->assertError(409, 'email_taken');
         self::assertSame(1, (int) $this->db->fetchOne(<<<'SQL'
-            SELECT count(*)
-                FROM accounts
+            SELECT
+                count(*)
+            FROM accounts;
             SQL));
     }
 
@@ -49,8 +51,9 @@ final class AccountApiTest extends DatabaseTestCase
 
         $this->assertError(422, 'invalid_request');
         self::assertSame(0, (int) $this->db->fetchOne(<<<'SQL'
-            SELECT count(*)
-                FROM accounts
+            SELECT
+                count(*)
+            FROM accounts;
             SQL));
     }
 
@@ -95,8 +98,9 @@ final class AccountApiTest extends DatabaseTestCase
 
         self::assertInstanceOf(AccountUser::class, $user);
         self::assertSame((int) $this->db->fetchOne(<<<'SQL'
-            SELECT id
-                FROM accounts
+            SELECT
+                id
+            FROM accounts;
             SQL), $user->id);
         self::assertSame(['ROLE_ORGANIZER'], $user->getRoles());
     }
@@ -124,7 +128,7 @@ final class AccountApiTest extends DatabaseTestCase
         // There is no endpoint for this yet, so the row is changed directly.
         $this->db->executeStatement(<<<'SQL'
             UPDATE accounts
-                SET password_hash = :password_hash
+            SET password_hash = :password_hash;
             SQL, ['password_hash' => 'a-different-hash']);
 
         self::assertNull($this->userOfNextRequest());
@@ -208,8 +212,9 @@ final class AccountApiTest extends DatabaseTestCase
         $this->createAccount();
 
         $hash = $this->db->fetchOne(<<<'SQL'
-            SELECT password_hash
-                FROM accounts
+            SELECT
+                password_hash
+            FROM accounts;
             SQL);
 
         self::assertNotSame(self::PASSWORD, $hash);

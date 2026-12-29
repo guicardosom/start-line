@@ -17,11 +17,12 @@ final class SchemaNamingTest extends DatabaseTestCase
     {
         $tables = $this->db->fetchFirstColumn(
             <<<'SQL'
-                SELECT tablename
-                    FROM pg_tables
-                    WHERE schemaname = 'public'
+                SELECT
+                    tablename
+                FROM pg_tables
+                WHERE schemaname = 'public'
                     AND tablename <> :ours
-                    ORDER BY tablename
+                ORDER BY tablename;
                 SQL,
             ['ours' => self::NOT_OURS],
         );
@@ -34,21 +35,29 @@ final class SchemaNamingTest extends DatabaseTestCase
         // Constraints by type, then the indexes that aren't behind a constraint.
         $names = $this->db->fetchAllAssociative(
             <<<'SQL'
-                SELECT t.relname AS table_name, c.conname AS name,
+                SELECT
+                    t.relname AS table_name,
+                    c.conname AS name,
                     CASE c.contype WHEN 'p' THEN 'pk' WHEN 'f' THEN 'fk' WHEN 'u' THEN 'uq' WHEN 'c' THEN 'ck' END AS prefix
-                    FROM pg_constraint c
-                    JOIN pg_class t ON t.oid = c.conrelid
-                    WHERE c.connamespace = 'public'::regnamespace
+                FROM pg_constraint AS c
+                INNER JOIN pg_class AS t
+                    ON t.oid = c.conrelid
+                WHERE c.connamespace = 'public'::regnamespace
                     AND c.contype <> 'n'
                     AND t.relname <> :ours
                 UNION ALL
-                SELECT t.relname, i.relname, CASE WHEN x.indisunique THEN 'uq' ELSE 'idx' END
-                    FROM pg_index x
-                    JOIN pg_class i ON i.oid = x.indexrelid
-                    JOIN pg_class t ON t.oid = x.indrelid
-                    WHERE i.relnamespace = 'public'::regnamespace
+                SELECT
+                    t.relname,
+                    i.relname,
+                    CASE WHEN x.indisunique THEN 'uq' ELSE 'idx' END
+                FROM pg_index AS x
+                INNER JOIN pg_class AS i
+                    ON i.oid = x.indexrelid
+                INNER JOIN pg_class AS t
+                    ON t.oid = x.indrelid
+                WHERE i.relnamespace = 'public'::regnamespace
                     AND t.relname <> :ours
-                    AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conindid = x.indexrelid)
+                    AND NOT EXISTS (SELECT 1 FROM pg_constraint AS c WHERE c.conindid = x.indexrelid);
                 SQL,
             ['ours' => self::NOT_OURS],
         );
@@ -72,23 +81,33 @@ final class SchemaNamingTest extends DatabaseTestCase
         // Neither is renamed along with its table.
         $wrong = $this->db->fetchFirstColumn(
             <<<'SQL'
-                SELECT s.relname
-                    FROM pg_class s
-                    JOIN pg_depend d ON d.objid = s.oid AND d.deptype IN ('a', 'i')
-                    JOIN pg_class t ON t.oid = d.refobjid
-                    JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = d.refobjsubid
-                    WHERE s.relkind = 'S'
+                SELECT
+                    s.relname
+                FROM pg_class AS s
+                INNER JOIN pg_depend AS d
+                    ON d.objid = s.oid
+                    AND d.deptype IN ('a', 'i')
+                INNER JOIN pg_class AS t
+                    ON t.oid = d.refobjid
+                INNER JOIN pg_attribute AS a
+                    ON a.attrelid = t.oid
+                    AND a.attnum = d.refobjsubid
+                WHERE s.relkind = 'S'
                     AND s.relnamespace = 'public'::regnamespace
                     AND s.relname <> t.relname || '_' || a.attname || '_seq'
                 UNION ALL
-                SELECT c.conname
-                    FROM pg_constraint c
-                    JOIN pg_class t ON t.oid = c.conrelid
-                    JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = c.conkey[1]
-                    WHERE c.connamespace = 'public'::regnamespace
+                SELECT
+                    c.conname
+                FROM pg_constraint AS c
+                INNER JOIN pg_class AS t
+                    ON t.oid = c.conrelid
+                INNER JOIN pg_attribute AS a
+                    ON a.attrelid = t.oid
+                    AND a.attnum = c.conkey[1]
+                WHERE c.connamespace = 'public'::regnamespace
                     AND c.contype = 'n'
                     AND t.relname <> :ours
-                    AND c.conname <> t.relname || '_' || a.attname || '_not_null'
+                    AND c.conname <> t.relname || '_' || a.attname || '_not_null';
                 SQL,
             ['ours' => self::NOT_OURS],
         );

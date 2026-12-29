@@ -29,11 +29,11 @@ final class HoldExpirer
             $hold = $this->db->fetchAssociative(
                 <<<'SQL'
                     UPDATE holds
-                        SET status = 'expired'
-                        WHERE id = :id
+                    SET status = 'expired'
+                    WHERE id = :id
                         AND status = 'active'
                         AND expires_at <= :now
-                        RETURNING order_id, distance_id
+                    RETURNING order_id, distance_id;
                     SQL,
                 ['id' => $holdId, 'now' => $this->clock->now()->format('Y-m-d\TH:i:s.uP')],
             );
@@ -44,8 +44,8 @@ final class HoldExpirer
 
             $this->db->executeStatement(<<<'SQL'
                 UPDATE orders
-                    SET status = 'expired'
-                    WHERE id = :id
+                SET status = 'expired'
+                WHERE id = :id;
                 SQL, ['id' => $hold['order_id']]);
             // Last, so the busy distance row is locked as briefly as possible.
             $this->spots->releaseSpot($hold['distance_id']);
@@ -74,13 +74,15 @@ final class HoldExpirer
         do {
             $holds = $this->db->fetchAllAssociative(
                 <<<'SQL'
-                    SELECT id, expires_at
-                        FROM holds
-                        WHERE status = 'active'
+                    SELECT
+                        id,
+                        expires_at
+                    FROM holds
+                    WHERE status = 'active'
                         AND expires_at <= :cutoff
                         AND (expires_at, id) > (:after_expiry, :after_id)
-                        ORDER BY expires_at, id
-                        LIMIT :limit
+                    ORDER BY expires_at, id
+                    LIMIT :limit;
                     SQL,
                 ['cutoff' => $cutoff, 'after_expiry' => $afterExpiry, 'after_id' => $afterId, 'limit' => $batchSize],
                 ['limit' => ParameterType::INTEGER],
@@ -114,11 +116,12 @@ final class HoldExpirer
     {
         $holdIds = $this->db->fetchFirstColumn(
             <<<'SQL'
-                SELECT id
-                    FROM holds
-                    WHERE account_id = :account
+                SELECT
+                    id
+                FROM holds
+                WHERE account_id = :account
                     AND status = 'active'
-                    AND expires_at <= :now
+                    AND expires_at <= :now;
                 SQL,
             ['account' => $accountId, 'now' => $this->clock->now()->format('Y-m-d\TH:i:s.uP')],
         );
