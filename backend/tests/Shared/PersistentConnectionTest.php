@@ -18,6 +18,10 @@ final class PersistentConnectionTest extends DatabaseTestCase
         $response = HttpClient::create()->request('GET', 'http://nginx/health');
         self::assertSame(200, $response->getStatusCode());
 
+        // PHP sends the response before the request has finished, so an ordinary connection
+        // can still be open here. Half a second lets it close; a persistent one stays.
+        usleep(500_000);
+
         // The web app uses the database "app", not this test's. "SELECT 1" is the health check's query.
         $idle = $this->db->fetchOne(
             <<<'SQL'
