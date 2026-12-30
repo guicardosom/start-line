@@ -4,7 +4,7 @@ Dec 27, 2026 · @Gui
 
 ## Summary
 
-Seventeen decisions shape version 1, and all of them are accepted. The [requirements](https://claude.ai/artifact/3sGQsMUeRL7cHSkNRWX6Wn) say what the system must do, and the [design document](https://claude.ai/artifact/HUhXGSVrKe728Q8JJh1sqL) shows how these decisions fit together.
+Eighteen decisions shape version 1, and all of them are accepted. The [requirements](https://claude.ai/artifact/3sGQsMUeRL7cHSkNRWX6Wn) say what the system must do, and the [design document](https://claude.ai/artifact/HUhXGSVrKe728Q8JJh1sqL) shows how these decisions fit together.
 
 | ID | Decision | Status | Date |
 | --- | --- | --- | --- |
@@ -25,6 +25,7 @@ Seventeen decisions shape version 1, and all of them are accepted. The [requirem
 | D-15 | Limit sign-in attempts in the app, counted in PostgreSQL | Accepted | Dec 28, 2026 |
 | D-16 | Give a released hold its own status | Accepted | Dec 28, 2026 |
 | D-17 | Run the tests in GitHub Actions | Accepted | Dec 29, 2026 |
+| D-18 | Keep the web app’s database connection between requests | Accepted | Dec 29, 2026 |
 
 ## Architecture and stack
 
@@ -148,6 +149,18 @@ This relates to D-13 only by name. Symfony’s cache interface is used as storag
 **Cost:** a dependency on GitHub, and a workflow to keep up to date. Load tests stay local (D-3), because shared runners give noisy timings.
 
 **Revisit when:** the repository becomes private and the free minutes run out, or runs become slow or unreliable.
+
+### D-18: Keep the web app’s database connection between requests
+
+**Decision:** each PHP-FPM worker keeps its main database connection open and reuses it (PDO persistent connections). Command-line processes, including the worker and the tests, don’t. The sign-in lock has a separate connection that closes with the request, and the session connection is unchanged.
+
+**Alternatives:** open a connection for every request, as before; make the session connection persistent too, which risks PDO giving both the same connection, so that a session write lands inside a hold’s transaction; or a pooler such as PgBouncer, a new service.
+
+**Why:** in the 5-second rush, p95 fell from about 6.7 to 2.4 s for the event page and from 7.6 to 2.8 s for holds, and connections opened fell from 15,009 to about 5,007 (`loadtest/results/2026-12-29-persistent-connections.md`). The 1-second target is still missed there.
+
+**Cost:** every worker holds a connection even when idle. After a database restart, each worker fails one request before it reconnects. What a request leaves on the connection stays for the next one: PHP rolls back an open transaction, but not `SET` settings or advisory locks, so the app must not leave either there. A sign-in opens a third connection.
+
+**Revisit when:** failed requests after a database restart matter, `max_connections` runs short, or code needs a session-level setting, lock or temporary table.
 
 ## Registration and payment
 
