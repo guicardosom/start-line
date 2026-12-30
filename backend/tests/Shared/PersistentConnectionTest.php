@@ -6,36 +6,42 @@ use App\Tests\Support\DatabaseTestCase;
 use Symfony\Component\HttpClient\HttpClient;
 
 /**
- * Only PHP-FPM keeps its connection, so this goes over HTTP to the running stack and then
- * looks for the connection the request left behind (D-18).
+ * Only PHP-FPM keeps its connection, so this goes over HTTP to the running stack and looks
+ * for a request answered on a connection that was opened before it (D-18).
  */
 final class PersistentConnectionTest extends DatabaseTestCase
 {
-    public function testAWebRequestsConnectionStaysOpenAfterwards(): void
+    // More than the PHP-FPM workers (fpm-pool.conf), so at least one serves twice.
+    private const MAX_REQUESTS = 100;
+
+    public function testAWebRequestReusesAnEarlierConnection(): void
     {
-        $before = $this->db->fetchOne('SELECT clock_timestamp()');
+        $http = HttpClient::create();
 
-        $response = HttpClient::create()->request('GET', 'http://nginx/health');
-        self::assertSame(200, $response->getStatusCode());
+        for ($i = 0; $i < self::MAX_REQUESTS; ++$i) {
+            $start = $this->db->fetchOne('SELECT clock_timestamp()');
+            self::assertSame(200, $http->request('GET', 'http://nginx/health')->getStatusCode());
 
-        // PHP sends the response before the request has finished, so an ordinary connection
-        // can still be open here. Half a second lets it close; a persistent one stays.
-        usleep(500_000);
+            // The web app uses the database "app", not this test's. "SELECT 1" is the
+            // health check's query.
+            $reused = $this->db->fetchOne(
+                <<<'SQL'
+                    SELECT
+                        count(*)
+                    FROM pg_stat_activity
+                    WHERE datname = 'app'
+                        AND query = 'SELECT 1'
+                        AND backend_start < :start
+                        AND query_start >= :start;
+                    SQL,
+                ['start' => $start],
+            );
 
-        // The web app uses the database "app", not this test's. "SELECT 1" is the health check's query.
-        $idle = $this->db->fetchOne(
-            <<<'SQL'
-                SELECT
-                    count(*)
-                FROM pg_stat_activity
-                WHERE datname = 'app'
-                    AND state = 'idle'
-                    AND query = 'SELECT 1'
-                    AND query_start >= :before;
-                SQL,
-            ['before' => $before],
-        );
+            if ($reused > 0) {
+                return;
+            }
+        }
 
-        self::assertSame(1, $idle);
+        self::fail(sprintf('None of %d requests reused a database connection.', self::MAX_REQUESTS));
     }
 }
