@@ -39,6 +39,8 @@ PHP, Composer and k6 run in containers. Don't install them on my machine.
   through their public classes.
 - `spots_taken` never exceeds `capacity`. Only `SpotCounter` changes it.
 - No external calls inside a database transaction.
+- Web requests reuse their database connection (D-18): never leave a `SET`
+  setting, advisory lock or temporary table on it.
 - SQL uses bound parameters only.
 - Never log emails, names or passwords.
 - Database tests commit for real and truncate tables between tests.
