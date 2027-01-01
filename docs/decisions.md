@@ -4,7 +4,7 @@ Dec 27, 2026 · @Gui
 
 ## Summary
 
-Eighteen decisions shape version 1, and all of them are accepted. The [requirements](https://claude.ai/artifact/3sGQsMUeRL7cHSkNRWX6Wn) say what the system must do, and the [design document](https://claude.ai/artifact/HUhXGSVrKe728Q8JJh1sqL) shows how these decisions fit together.
+Twenty-five decisions shape version 1, and all of them are accepted. The [requirements](https://claude.ai/artifact/3sGQsMUeRL7cHSkNRWX6Wn) say what the system must do, and the [design document](https://claude.ai/artifact/HUhXGSVrKe728Q8JJh1sqL) shows how these decisions fit together.
 
 | ID | Decision | Status | Date |
 | --- | --- | --- | --- |
@@ -26,6 +26,13 @@ Eighteen decisions shape version 1, and all of them are accepted. The [requireme
 | D-16 | Give a released hold its own status | Accepted | Dec 28, 2026 |
 | D-17 | Run the tests in GitHub Actions | Accepted | Dec 29, 2026 |
 | D-18 | Keep the web app’s database connection between requests | Accepted | Dec 29, 2026 |
+| D-19 | Close an unanswered payment instead of sending it again | Accepted | Jan 1, 2027 |
+| D-20 | Make outside calls in their own worker process | Accepted | Jan 1, 2027 |
+| D-21 | Copy the participant's name and birth date into `registrations` | Accepted | Jan 1, 2027 |
+| D-22 | Ask the provider for results, without webhooks | Accepted | Jan 1, 2027 |
+| D-23 | Use our own payment stand-in, behind an interface | Accepted | Jan 1, 2027 |
+| D-24 | Reserve the participant when payment starts | Accepted | Jan 1, 2027 |
+| D-25 | Let a payment that started in time finish | Accepted | Jan 1, 2027 |
 
 ## Architecture and stack
 
@@ -162,6 +169,30 @@ This relates to D-13 only by name. Symfony’s cache interface is used as storag
 
 **Revisit when:** failed requests after a database restart matter, `max_connections` runs short, or code needs a session-level setting, lock or temporary table.
 
+### D-20: Make outside calls in their own worker process
+
+**Decision:** `app:worker` keeps the database-only jobs. `app:worker:external` settles payments, sends refunds and sends emails.
+
+**Alternatives:** one worker with time limits on each job.
+
+**Why:** a provider that times out blocks a worker for 5 seconds per call. In one process that delays hold expiry, which has 30 seconds (NFR-7).
+
+**Cost:** one more container.
+
+**Revisit when:** the two never compete in practice.
+
+### D-23: Use our own payment stand-in, behind an interface
+
+**Decision:** payments go to a small program we write, in its own container with its own SQLite data. The app reaches it over HTTP through `PaymentProvider`, which has three methods: `charge`, `close` and `refund`. This adds detail to D-3.
+
+**Alternatives:** a real provider's test mode, such as Stripe's; or a fake class inside the app.
+
+**Why:** slow, lost and declined answers can be caused on demand, load tests can send as many payments as they need, and everything runs offline at no cost. A separate process keeps its charges when the app is killed, which a class inside the app can't.
+
+**Cost:** it behaves the way we wrote it, so it can't show how a real provider differs, and it is code to maintain.
+
+**Revisit when:** a public demo or real payments are wanted. A real provider needs a new `PaymentProvider`, its own way to do what `close` does (D-19), and probably webhooks (D-22).
+
 ## Registration and payment
 
 ### D-5: Hold a spot for 10 minutes, then take payment
@@ -169,6 +200,8 @@ This relates to D-13 only by name. Symfony’s cache interface is used as storag
 **Decision:** starting checkout takes a spot for 10 minutes. If payment succeeds after the hold expired, the runner gets a new spot if one is left, and a full refund if not.
 
 The 10 minutes are not extended while a payment is pending. That keeps a stuck payment from blocking a spot, and the late payment rule covers the runner.
+
+**Changed by D-25:** if a payment is still `pending` after the 10 minutes, the hold is kept until the payment is settled, for 2 minutes at most. The rest of this decision stands.
 
 **Alternatives:** assign the spot only after payment, which is simpler but charges people for a race that has sold out.
 
@@ -231,6 +264,66 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 **Cost:** a migration, and one more status for later code to handle. Rolling the migration back turns `released` into `expired`, so the difference is lost. For plan 2: a hold with a pending payment can’t be released, because the charge may still succeed.
 
 **Revisit when:** nothing uses the difference between `released` and `expired`.
+
+### D-19: Close an unanswered payment instead of sending it again
+
+**Decision:** when a payment has no known result, the worker asks the provider to *close* its request key. The provider answers `charged` or `declined` if it has a result. Otherwise it refuses that key from then on, and the payment is marked `failed`. No answer is never treated as a failure: a payment is `failed` only when the provider declined it or closed it uncharged, and stays `pending` until then.
+
+**Alternatives:** look the key up and resend it if unknown, as the first design did; or mark the payment failed after a timeout, which could charge a runner twice when they retry.
+
+**Why:** after a lookup says "unknown", the original request could still arrive and charge someone whose payment we marked failed. Closing removes that gap. It also means the payment token is never stored.
+
+**Cost:** relies on the provider supporting it, and a runner whose request was lost has to press Pay again.
+
+**Revisit when:** using a real provider, whose own cancel or webhook rules would replace this.
+
+### D-21: Copy the participant's name and birth date into `registrations`
+
+**Decision:** a unique index on distance, normalized name and birth date, for `pending` and `confirmed` registrations, stops the same person being registered twice for a distance (SYS-2). A foreign key to `participants` keeps the copies equal.
+
+**Alternatives:** check only in PHP, which two checkouts at the same moment can both pass; or lock the distance while checking, which makes every runner wait on its row.
+
+**Why:** a PostgreSQL index covers one table, and the distance and the identity are in different ones.
+
+**Cost:** repeated personal data, and correcting a registered person's name or birth date means changing both tables together.
+
+**Revisit when:** organizers can correct participant details (plan 3), or participants get a lasting identity of their own.
+
+### D-22: Ask the provider for results, without webhooks
+
+**Decision:** the worker settles payments that got no answer. The provider doesn't call us.
+
+**Alternatives:** webhooks as well as the worker. They can't replace it, because a webhook can arrive late, twice or never.
+
+**Why:** most payments are answered during the request, and the worker alone settles the rest within the 5 minutes of NFR-3.
+
+**Cost:** a lost answer usually takes 30 to 60 seconds to settle, instead of a second or two.
+
+**Revisit when:** using a real provider, or payment methods that take minutes or days. A webhook would call `RegistrationFinisher::finish`, which is safe to repeat, after checking the signature.
+
+### D-24: Reserve the participant when payment starts
+
+**Decision:** the transaction that saves the `pending` payment also saves a `pending` registration. The unique index of D-21 covers it, so a second checkout for the same person and distance is refused before it is charged. Payment success makes the registration `confirmed`. If the payment fails, or is refunded because the race sold out, the pending row is deleted and the person can be registered again.
+
+**Alternatives:** create the registration only when the payment succeeds, and refund whoever pays second.
+
+**Why:** refusing someone is better than charging and refunding them, and finishing a payment no longer has to handle duplicates.
+
+**Cost:** if a payment's answer is lost, nobody can register that person in that distance until it is settled, usually 30 to 60 seconds, or longer while the provider is down. The row is deleted instead of marked `failed` so a retry can correct the name; the failed attempt stays in `payments`.
+
+**Revisit when:** runners are often refused because of a payment that is still being settled.
+
+### D-25: Let a payment that started in time finish
+
+**Decision:** a runner has 10 minutes to press Pay. If a payment is still `pending` when they run out, the hold is kept until the payment is settled, for 2 minutes at most. No new payment can start after the 10 minutes, so this time is for finishing and not for trying again. This changes part of D-5, which ended the hold at 10 minutes whatever the payment was doing.
+
+**Alternatives:** no extra time, as in D-5; extend the hold for everyone who presses Pay, which also gives time for another attempt; or keep the hold until the payment is settled, with no limit.
+
+**Why:** someone who paid in the last seconds could be charged and then refunded because their spot had gone. Settling an unanswered payment usually takes 30 to 60 seconds, so 2 minutes covers it with a margin. The limit keeps a provider outage from locking spots.
+
+**Cost:** a spot can be blocked for up to 12 minutes. A runner whose last payment fails after the 10 minutes loses the spot. The late payment rule (SYS-4) is still needed when settling takes longer.
+
+**Revisit when:** settling often takes longer than 2 minutes.
 
 ## Scope
 

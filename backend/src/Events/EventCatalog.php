@@ -57,7 +57,8 @@ final class EventCatalog
                     time_zone,
                     opens_at,
                     closes_at,
-                    description
+                    description,
+                    waiver
                 FROM events
                 WHERE id = :id
                     AND status = :status;
@@ -94,6 +95,7 @@ final class EventCatalog
             $this->utc($row['opens_at'])->format(\DATE_ATOM),
             $this->utc($row['closes_at'])->format(\DATE_ATOM),
             $row['description'],
+            $row['waiver'],
             $distances,
         );
     }

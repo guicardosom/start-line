@@ -46,7 +46,9 @@ PHP, Composer and k6 run in containers. Don't install them on my machine.
 - Database tests commit for real and truncate tables between tests.
 - Prices are integer cents. Times are `timestamptz`, in UTC.
 - Error responses are JSON: `{"error": "<code>"}`.
-- A hold lasts 10 minutes, and an account has at most one active hold.
+- A hold lasts 10 minutes, and an account has at most one active hold. A hold
+  with a pending payment is kept until the payment is settled, 2 minutes at most
+  (D-25).
 - Enforce rules that must never break in the database (constraints, indexes),
   not only in PHP.
 - Passwords are hashed. No secrets in git.

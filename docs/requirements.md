@@ -88,7 +88,7 @@ Version 1 is complete when every Must works. A Should can slip without blocking 
 | --- | --- | --- |
 | SYS-1 | Users create an account and sign in as an organizer or a runner | Must |
 | SYS-2 | An account has at most one active hold at a time. A participant, matched by name and date of birth, has at most one registration per distance | Must |
-| SYS-3 | A hold expires after 10 minutes and its spot becomes available again | Must |
+| SYS-3 | A hold expires after 10 minutes and its spot becomes available again. The exception: a hold with a pending payment is kept until the payment is settled, 2 minutes at most (D-25) | Must |
 | SYS-4 | If a payment succeeds after its hold expired, the system confirms the runner when a spot is left and refunds them in full when none is | Must |
 | SYS-5 | A hold made before registration closes stays valid until it expires | Must |
 
@@ -104,7 +104,7 @@ Correctness comes before speed: NFR-1 to NFR-3 allow no exceptions, while the pe
 | NFR-4 | Load | 5,000 runners arrive within 60 seconds and compete for 500 spots in one distance |
 | NFR-5 | Latency | During the rush, 95% of browse and hold requests finish within 1 second |
 | NFR-6 | Errors | During the rush, fewer than 1% of requests fail; “sold out” is not a failure |
-| NFR-7 | Holds | An expired hold’s spot is available again within 30 seconds |
+| NFR-7 | Holds | An expired hold’s spot is available again within 30 seconds. A hold with a pending payment is kept until the payment is settled, 2 minutes at most, and expires only then (D-25) |
 | NFR-8 | Reliability | Restarting the app or its background worker loses no paid registration or pending email |
 | NFR-9 | Email | Email failures never block a registration, and unsent emails are retried |
 | NFR-10 | Access | Organizers reach only their own events, and runners only the registrations they made |
@@ -153,7 +153,7 @@ Version 1 passes when all seven scenarios give the expected result.
 | Feature | Why it waits | When to reconsider |
 | --- | --- | --- |
 | Waiting room | Adds a queue and admission control before there is evidence they are needed | Load tests miss NFR-5 or NFR-6 after simpler fixes |
-| Group checkout | Needs several holds and partial refunds in one order | Version 1 passes its acceptance tests |
+| Group checkout | Needs several holds and partial refunds in one order | After plan 2, as plan 2b |
 | Registration transfer | Adds identity and waiver rules without testing the rush | Version 1 passes its acceptance tests |
 | Switch distance | Move to another distance while keeping the current hold until the new one succeeds. It needs two holds at once, against SYS-2 | Version 1 passes its acceptance tests |
 | Waitlist | When expired holds free spots, offer them to people who were turned away, in order. It needs a queue, offers that expire and emails | Version 1 passes its acceptance tests |

@@ -59,6 +59,40 @@ final class Fixtures
     }
 
     /**
+     * An open order with no hold.
+     */
+    public function order(int $accountId, int $priceCents = 5000): int
+    {
+        return $this->insert('orders', [
+            'account_id' => $accountId,
+            'price_cents' => $priceCents,
+            'status' => 'open',
+            'created_at' => $this->now(),
+        ]);
+    }
+
+    /**
+     * @param string $birthDate YYYY-MM-DD.
+     */
+    public function participant(int $orderId, string $name = 'Ana Lima', string $birthDate = '1990-05-17'): int
+    {
+        return $this->insert('participants', [
+            'order_id' => $orderId,
+            'name' => $name,
+            'normalized_name' => mb_strtolower($name),
+            'birth_date' => $birthDate,
+            'emergency_contact_name' => 'Rui Lima',
+            'emergency_contact_phone' => '555-0100',
+            'waiver_accepted_at' => $this->now(),
+        ]);
+    }
+
+    private function now(): string
+    {
+        return (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->format(\DATE_ATOM);
+    }
+
+    /**
      * @param array<string, mixed> $values column => value
      */
     private function insert(string $table, array $values): int

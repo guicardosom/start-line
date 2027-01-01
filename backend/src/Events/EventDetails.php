@@ -8,7 +8,8 @@ namespace App\Events;
 final readonly class EventDetails
 {
     /**
-     * Dates are YYYY-MM-DD and times ISO 8601 in UTC.
+     * Dates are YYYY-MM-DD and times ISO 8601 in UTC. The waiver is the text a runner
+     * accepts to register (RUN-4).
      *
      * @param list<array{id: int, name: string, priceCents: int, capacity: int, spotsLeft: int}> $distances
      */
@@ -21,6 +22,7 @@ final readonly class EventDetails
         public string $opensAt,
         public string $closesAt,
         public string $description,
+        public string $waiver,
         public array $distances,
     ) {
     }
