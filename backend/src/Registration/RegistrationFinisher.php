@@ -253,7 +253,7 @@ final class RegistrationFinisher
             'Distance: '.$race['distanceName'],
             'Date: '.$race['eventDate'],
             'Participant: '.$participantName,
-            sprintf('%s: %d.%02d', $amountLabel, intdiv($payment->amountCents, 100), $payment->amountCents % 100),
+            sprintf('%s: %d.%02d CAD', $amountLabel, intdiv($payment->amountCents, 100), $payment->amountCents % 100),
         ]));
     }
 }

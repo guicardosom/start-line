@@ -506,7 +506,7 @@ final class RegistrationFinisherTest extends DatabaseTestCase
         self::assertCount(1, $emails);
         self::assertSame([$recipient, $subject, 'pending', 0], [$emails[0]['recipient'], $emails[0]['subject'], $emails[0]['status'], $emails[0]['attempts']]);
         self::assertEquals($this->clock->now(), new \DateTimeImmutable($emails[0]['next_attempt_at']));
-        foreach (['City Run', '10K', '2027-06-12', 'Ana Lima', '45.05'] as $detail) {
+        foreach (['City Run', '10K', '2027-06-12', 'Ana Lima', '45.05 CAD'] as $detail) {
             self::assertStringContainsString($detail, $emails[0]['body']);
         }
     }
