@@ -55,12 +55,15 @@ services:
     pull_policy: never # built by the "app" service
     command: ["php", "bin/console", "app:worker:external"]
     stop_signal: SIGTERM
+    # An email to a server that stops answering takes up to 20 seconds: 10 for the answer, and 10
+    # more to say goodbye. Docker's default is to kill the process after 10.
+    stop_grace_period: 30s
     init: true
     restart: unless-stopped
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     volumes:
       - ./backend:/app
-    # Not on "payments": it has to run while the provider is down.
+    # Not on "payments" or "mail": it has to run while either is down.
     depends_on:
       db:
         condition: service_healthy
@@ -87,6 +90,20 @@ services:
       - ./stand-ins/payments:/stand-in:ro
     healthcheck:
       test: ["CMD", "php", "-r", "exit(false === file_get_contents('http://127.0.0.1:8080/totals') ? 1 : 0);"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Mailpit, the email catcher: it takes every email, delivers none, and shows them at
+  # http://localhost:8025. It keeps them in no volume. Nothing depends on it.
+  mail:
+    image: axllent/mailpit:v1.35.2
+    restart: unless-stopped
+    ports:
+      # Only its web page. SMTP, on port 1025, is for containers.
+      - "127.0.0.1:8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
       interval: 2s
       timeout: 3s
       retries: 30

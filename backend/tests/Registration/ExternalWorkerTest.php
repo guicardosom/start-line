@@ -2,6 +2,7 @@
 
 namespace App\Tests\Registration;
 
+use App\Notifications\Outbox;
 use App\Payments\PaymentStore;
 use App\Payments\RefundService;
 use App\Registration\CheckoutService;
@@ -13,18 +14,19 @@ use Symfony\Component\Process\Process;
 
 /**
  * Starts the real command. Its fake provider has seen no charges, so it closes every payment
- * uncharged.
+ * uncharged. Its emails go nowhere (MAILER_DSN in .env.test).
  */
 final class ExternalWorkerTest extends DatabaseTestCase
 {
-    public function testSettlesAndRefundsAndStopsOnSigterm(): void
+    public function testDoesEveryJobAndStopsOnSigterm(): void
     {
         $this->duePayment();
         $this->dueRefund();
+        $this->dueEmail();
         $worker = new Process(['php', 'bin/console', 'app:worker:external', '--env=test']);
         $worker->start();
 
-        $done = ['failed', 'sent'];
+        $done = ['failed', 'sent', 'sent'];
         $deadline = microtime(true) + 30;
         while ($done !== $this->statuses() && $worker->isRunning() && microtime(true) < $deadline) {
             usleep(50_000);
@@ -43,11 +45,12 @@ final class ExternalWorkerTest extends DatabaseTestCase
     {
         $this->duePayment();
         $this->dueRefund();
+        $this->dueEmail();
         $worker = new Process(['php', 'bin/console', 'app:worker:external', '--rounds=1', '--env=test']);
 
         $worker->mustRun();
 
-        self::assertSame(['failed', 'sent'], $this->statuses());
+        self::assertSame(['failed', 'sent', 'sent'], $this->statuses());
     }
 
     private function duePayment(): void
@@ -71,8 +74,13 @@ final class ExternalWorkerTest extends DatabaseTestCase
         static::getContainer()->get(RefundService::class)->create($payment->id, 5000);
     }
 
+    private function dueEmail(): void
+    {
+        static::getContainer()->get(Outbox::class)->queue('runner@example.com', 'You are in', 'See you there.');
+    }
+
     /**
-     * @return array{string, string} Of the payment to settle and of the refund.
+     * @return array{string, string, string} Of the payment to settle, the refund and the email.
      */
     private function statuses(): array
     {
@@ -84,6 +92,7 @@ final class ExternalWorkerTest extends DatabaseTestCase
                 WHERE request_key = 'key-1';
                 SQL),
             $this->db->fetchOne('SELECT status FROM refunds'),
+            $this->db->fetchOne('SELECT status FROM outbox_emails'),
         ];
     }
 }

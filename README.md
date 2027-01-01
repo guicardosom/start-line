@@ -10,10 +10,11 @@ choice are written down.
 ## Status
 
 The registration core works: accounts and sign-in, browsing events, holding and
-releasing a spot, hold expiry by a background worker, and a load test.
+releasing a spot, hold expiry by a background worker, and a load test. So do paying
+for a spot, with a payment stand-in, and the confirmation email.
 
-Not built yet: payments, registrations, emails, the organizer API and the React
-front end. There is no API for creating events yet, so a fresh install has none.
+Not built yet: the organizer API and the React front end. There is no API for creating
+events yet, so a fresh install has none.
 
 ## How overselling is prevented
 
@@ -38,7 +39,7 @@ the database also keeps the counter between 0 and the capacity.
 | Decision | What it gives | What it costs |
 | --- | --- | --- |
 | One counter per distance ([D-6](docs/decisions.md)) | Simple, and capacity is one number | Runners take turns on one row, and the count can drift, so the worker checks it |
-| Hold a spot for 10 minutes, then pay ([D-5](docs/decisions.md)); payment isn't built yet | Nobody is charged for a sold-out spot | Abandoned checkouts block spots, and holds need expiry logic |
+| Hold a spot for 10 minutes, then pay ([D-5](docs/decisions.md)) | Nobody is charged for a sold-out spot | Abandoned checkouts block spots, and holds need expiry logic |
 | Modular monolith ([D-1](docs/decisions.md)) | One transaction can span modules | Modules can't be scaled or deployed separately |
 | No cache until a measurement calls for one ([D-13](docs/decisions.md)) | Less to build and keep correct | Every page view reaches the database |
 
@@ -76,6 +77,8 @@ make down     # stop
 ```
 
 The app runs at http://localhost:8080; `GET /health` checks that it is up.
+Emails go to a local catcher, Mailpit, which shows them at http://localhost:8025 and
+delivers none.
 `make loadtest` runs the rush, described in
 [loadtest/results/README.md](loadtest/results/README.md).
 
@@ -90,7 +93,7 @@ The app runs at http://localhost:8080; `GET /health` checks that it is up.
 
 | Path | Contents |
 | --- | --- |
-| `backend/src/<Module>/` | One folder per module: `Accounts`, `Events`, `Registration` |
+| `backend/src/<Module>/` | One folder per module: `Accounts`, `Events`, `Registration`, `Payments`, `Notifications` |
 | `backend/src/Shared/` | Code that belongs to no module |
 | `backend/migrations/` | Every schema change |
 | `docker/`, `loadtest/` | Containers and load tests |
