@@ -439,7 +439,7 @@ final class RegistrationFinisherTest extends DatabaseTestCase
         return new RegistrationFinisher(
             $db,
             new PaymentStore($db, $this->clock, $requestIds),
-            new RefundService($db, $this->clock),
+            new RefundService($db, $this->clock, new FakePaymentProvider(), $requestIds, new NullLogger()),
             $spots,
             new HoldExpirer($db, $spots, $this->clock, new NullLogger()),
             new EventCatalog($db),

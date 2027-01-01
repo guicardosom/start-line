@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Shared\Backlog;
 use App\Shared\RequestIdSubscriber;
 use Doctrine\DBAL\Connection;
 use Psr\Clock\ClockInterface;
@@ -39,5 +40,19 @@ final class Outbox
                 'now' => $this->clock->now()->format('Y-m-d\TH:i:s.uP'),
             ],
         );
+    }
+
+    /**
+     * Emails that aren't sent yet, for the logs (NFR-12).
+     */
+    public function backlog(): Backlog
+    {
+        return Backlog::fromRow($this->db->fetchAssociative(<<<'SQL'
+            SELECT
+                count(*) AS count,
+                min(created_at) AS oldest
+            FROM outbox_emails
+            WHERE status = 'pending';
+            SQL), $this->clock->now());
     }
 }

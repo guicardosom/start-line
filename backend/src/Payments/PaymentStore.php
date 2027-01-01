@@ -2,6 +2,7 @@
 
 namespace App\Payments;
 
+use App\Shared\Backlog;
 use App\Shared\RequestIdSubscriber;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
@@ -194,6 +195,20 @@ final class PaymentStore
                 AND r.id IS NULL
             ORDER BY p.id;
             SQL);
+    }
+
+    /**
+     * Payments without a result, for the logs (NFR-12).
+     */
+    public function backlog(): Backlog
+    {
+        return Backlog::fromRow($this->db->fetchAssociative(<<<'SQL'
+            SELECT
+                count(*) AS count,
+                min(created_at) AS oldest
+            FROM payments
+            WHERE status = 'pending';
+            SQL), $this->clock->now());
     }
 
     private function finish(int $id, PaymentStatus $status): bool

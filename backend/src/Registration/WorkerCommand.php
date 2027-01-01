@@ -2,6 +2,9 @@
 
 namespace App\Registration;
 
+use App\Notifications\Outbox;
+use App\Payments\PaymentStore;
+use App\Payments\RefundService;
 use App\Shared\JobLoop;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -16,10 +19,14 @@ final class WorkerCommand
 {
     private const EXPIRE_EVERY_SECONDS = 10;
     private const CHECK_EVERY_SECONDS = 60;
+    private const REPORT_EVERY_SECONDS = 60;
 
     public function __construct(
         private readonly HoldExpirer $expirer,
         private readonly CounterCheck $counterCheck,
+        private readonly PaymentStore $payments,
+        private readonly RefundService $refunds,
+        private readonly Outbox $outbox,
         private readonly JobLoop $loop,
         private readonly LoggerInterface $logger,
     ) {
@@ -33,6 +40,7 @@ final class WorkerCommand
         return $this->loop->run([
             ['name' => 'expire holds', 'everySeconds' => self::EXPIRE_EVERY_SECONDS, 'work' => $this->expireHolds(...)],
             ['name' => 'check the counter', 'everySeconds' => self::CHECK_EVERY_SECONDS, 'work' => $this->checkCounter(...)],
+            ['name' => 'report waiting work', 'everySeconds' => self::REPORT_EVERY_SECONDS, 'work' => $this->reportWaitingWork(...)],
         ], $rounds, $output);
     }
 
@@ -54,5 +62,25 @@ final class WorkerCommand
                 'actual' => $difference->actual,
             ]);
         }
+    }
+
+    /**
+     * Logs what is left for app:worker:external (NFR-12). This worker does it, so that the
+     * numbers keep coming, and growing, when the other one is down.
+     */
+    private function reportWaitingWork(): void
+    {
+        $payments = $this->payments->backlog();
+        $refunds = $this->refunds->backlog();
+        $emails = $this->outbox->backlog();
+
+        $this->logger->info('Waiting work', [
+            'pending_payments' => $payments->count,
+            'oldest_pending_payment_seconds' => $payments->oldestSeconds,
+            'pending_refunds' => $refunds->count,
+            'oldest_pending_refund_seconds' => $refunds->oldestSeconds,
+            'unsent_emails' => $emails->count,
+            'oldest_unsent_email_seconds' => $emails->oldestSeconds,
+        ]);
     }
 }

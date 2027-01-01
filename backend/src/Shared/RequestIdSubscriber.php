@@ -39,7 +39,30 @@ final class RequestIdSubscriber implements EventSubscriberInterface
         }
     }
 
-    /** @return string|null Null if no request has started, as in console commands. */
+    /**
+     * Runs $work as part of the request with this ID, so that log lines and queued emails carry
+     * it. For workers, which finish what a request started.
+     *
+     * @template T
+     *
+     * @param string|null    $requestId Null if no request started the work.
+     * @param \Closure(): T $work
+     *
+     * @return T What $work returns.
+     */
+    public function runAs(?string $requestId, \Closure $work): mixed
+    {
+        $previous = $this->requestId;
+        $this->requestId = $requestId;
+        try {
+            return $work();
+        } finally {
+            // A worker is one long process, so the ID would otherwise stay for the next item.
+            $this->requestId = $previous;
+        }
+    }
+
+    /** @return string|null Null if there is no request, as in most console commands. */
     public function currentRequestId(): ?string
     {
         return $this->requestId;

@@ -17,6 +17,10 @@ services:
     environment:
       APP_ENV: loadtest
 
+  worker-external:
+    environment:
+      APP_ENV: loadtest
+
   db:
     # The same as compose.yaml except max_connections: a command can't be merged,
     # only replaced. 60 PHP workers can use two connections each.

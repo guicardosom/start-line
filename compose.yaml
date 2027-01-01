@@ -48,6 +48,23 @@ services:
       db:
         condition: service_healthy
 
+  # The jobs that call other systems, in a process of their own so that a slow call can't delay
+  # hold expiry (D-20). The rest is as for "worker".
+  worker-external:
+    image: start-line-app
+    pull_policy: never # built by the "app" service
+    command: ["php", "bin/console", "app:worker:external"]
+    stop_signal: SIGTERM
+    init: true
+    restart: unless-stopped
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    volumes:
+      - ./backend:/app
+    # Not on "payments": it has to run while the provider is down.
+    depends_on:
+      db:
+        condition: service_healthy
+
   # The payment stand-in (D-23), a separate program with its own data, so killing the app
   # doesn't touch its charges. Nothing depends on it: the app has to run while it is down.
   payments:

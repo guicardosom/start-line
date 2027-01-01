@@ -6,13 +6,13 @@ CONSOLE := docker compose exec app php bin/console
 
 .PHONY: up down migrate test loadtest
 
-# The last step: PHP-FPM sees code changes on the next request, the worker only after a restart.
+# The last step: PHP-FPM sees code changes on the next request, the workers only after a restart.
 up: backend/.env.local
 	docker compose build
 	docker compose run --rm --no-deps app composer install --no-interaction
 	docker compose up -d --wait
 	$(MAKE) migrate
-	docker compose restart worker
+	docker compose restart worker worker-external
 
 # Secrets for this machine only; git ignores the file. APP_SECRET is generated
 # once and kept: the sign-in limiter refuses to work without one.

@@ -433,7 +433,12 @@ final class PaymentApiTest extends DatabaseTestCase
             ++$finished;
         };
         $clock = new NativeClock();
-        $reader = new OrderReader($db, new PaymentStore($db, $clock, new RequestIdSubscriber()), new RefundService($db, $clock));
+        $requestIds = new RequestIdSubscriber();
+        $reader = new OrderReader(
+            $db,
+            new PaymentStore($db, $clock, $requestIds),
+            new RefundService($db, $clock, $this->provider, $requestIds, new NullLogger()),
+        );
 
         $order = $reader->findForAccount($this->orderId, $this->accountId);
 

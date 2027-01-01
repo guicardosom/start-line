@@ -17,6 +17,7 @@ use App\Payments\RefundService;
 use App\Registration\HoldExpirer;
 use App\Registration\RegistrationFinisher;
 use App\Shared\RequestIdSubscriber;
+use App\Tests\Support\FakePaymentProvider;
 use Doctrine\DBAL\Connection;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\NativeClock;
@@ -33,7 +34,7 @@ $payments = new PaymentStore($db, $clock, $requestIds);
 $finisher = new RegistrationFinisher(
     $db,
     $payments,
-    new RefundService($db, $clock),
+    new RefundService($db, $clock, new FakePaymentProvider(), $requestIds, new NullLogger()),
     $spots,
     new HoldExpirer($db, $spots, $clock, new NullLogger()),
     new EventCatalog($db),

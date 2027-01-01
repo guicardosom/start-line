@@ -14,7 +14,7 @@ IDs such as NFR-1 refer to the [requirements](https://claude.ai/artifact/3sGQsMU
 
 ## Architecture
 
-The system is a modular monolith that runs as a web app and background workers (D-1, D-8). The web app answers requests, and the workers handle work that has no request behind it. One worker does the jobs that only need the database, and a second one makes the calls to the payment stand-in and the email catcher, so that a slow call can’t delay hold expiry (D-20). Only the first is built so far.
+The system is a modular monolith that runs as a web app and background workers (D-1, D-8). The web app answers requests, and the workers handle work that has no request behind it. One worker does the jobs that only need the database, and a second one makes the calls to the payment stand-in and the email catcher, so that a slow call can’t delay hold expiry (D-20). Both are built, except for sending emails.
 
 *Diagram: The web app and the workers share one codebase and one database (architecture · three processes, one database, two stand-ins)*
 
@@ -134,18 +134,22 @@ A worker is the same Symfony code started with a different command, in its own c
 | Send refunds | 30 seconds | Sends `pending` refunds, each with its own request key |
 | Send emails | 5 seconds | Sends unsent `outbox_emails` rows and retries failures with growing delays |
 | Check the counter | 1 minute | Compares `spots_taken` with active holds plus confirmed registrations, and logs any difference |
+| Report waiting work | 1 minute | Logs the number and oldest age of pending payments, pending refunds and unsent emails (NFR-12). `app:worker` does this, so the numbers keep coming if the other worker is down |
 
 Every job is safe to repeat, except that a crash at the wrong moment can send an email twice. That is better than never sending it.
 
-So far only `app:worker` is built; `app:worker:external` comes with the jobs that settle payments.
+The job that sends emails isn’t built yet, so they wait in `outbox_emails`. Both workers run their jobs one after another, in the same loop (`JobLoop`).
 
 - A round expires every hold that was overdue when it started, except the ones kept for a pending payment, oldest first, each in its own transaction. It reads them 500 at a time, carrying on after the last one read, so one that fails is logged, tried again next round, and never holds back the others. Holds that fall due during the round wait for the next one, so a round always ends. A large backlog delays the counter check until it is cleared.
 - If a connection is lost while a hold is being expired, that hold is logged and the round carries on if the database can be reached again. If it can't, the round ends there, logging that hold and the failed job, not every hold left.
+- Settling payments and sending refunds work the same way. The worker claims the one that has been due the longest by moving its next try 30 seconds ahead, commits that, and only then calls the provider. So no transaction is open during the call, two workers never take the same one, and if a worker dies, its item is simply due again. It carries on until nothing is due.
+- If the provider gives no answer, the round ends after that one call, because every other item would also wait for up to 5 seconds. The failed item is now behind the others, so one that never gets an answer doesn't block them. Any other error is logged, and the round carries on with the next item.
+- A refund is marked `sent` only after the provider has answered. After a crash in between, it is sent again with the same request key, and the provider doesn't refund twice.
 - The check reads both numbers in one repeatable-read transaction, so holds taken during a rush don't look like differences. `app:counter:check` runs it by hand and exits with 1 if there is a difference.
 - `app:payments:check` is run by hand, in the same kind of transaction. It exits with 1 if a `paid` payment has neither a confirmed registration nor a refund, or if a `pending` payment and a `pending` registration don't come together.
 - A job that fails is logged and runs again at its next turn. The database connection is closed after each job, so a database restart between rounds costs no failed job. A connection lost while the expiry job reads its holds, or during the counter check, fails that job, as does a database that stays unreachable; the next job connects afresh.
-- On SIGTERM it finishes the hold or job it is on and exits. The PHP image's default stop signal is SIGQUIT, so `compose.yaml` sets SIGTERM for the worker.
-- Unlike the web app, it sees code changes only when restarted; `make up` restarts it.
+- On SIGTERM a worker finishes the hold, payment, refund or job it is on and exits. The PHP image's default stop signal is SIGQUIT, so `compose.yaml` sets SIGTERM for both workers.
+- Unlike the web app, the workers see code changes only when restarted; `make up` restarts them.
 
 ## Failure handling
 
@@ -252,7 +256,7 @@ So for another distance, `registration_closed` wins over `hold_exists`, and `hol
 
 ## Observability
 
-Each request gets an ID that appears in every log line it causes, including the worker’s (not yet: the worker’s current jobs have no request behind them). The first metrics to collect are the ones that show where a rush gets stuck:
+Each request gets an ID that appears in every log line it causes, as `extra.request_id`. It is saved with the payment and with each email, so the external worker’s lines about a payment or its refund have it too. Jobs with no request behind them, such as hold expiry, log no ID. The first metrics to collect are the ones that show where a rush gets stuck:
 
 - Request latency and errors by endpoint
 - Holds taken, expired and refused
