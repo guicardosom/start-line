@@ -263,7 +263,7 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 
 **Why:** abandoned checkouts and deliberate releases can then be told apart, for example when deciding whether too many holds are abandoned (D-5).
 
-**Cost:** a migration, and one more status for later code to handle. Rolling the migration back turns `released` into `expired`, so the difference is lost. For plan 2: a hold with a pending payment can’t be released, because the charge may still succeed.
+**Cost:** a migration, and one more status for later code to handle. Rolling the migration back turns `released` into `expired`, so the difference is lost. A hold with a pending payment can’t be released, because the charge may still succeed.
 
 **Revisit when:** nothing uses the difference between `released` and `expired`.
 
