@@ -91,7 +91,7 @@ These hold even if the application code has a bug.
 | `holds` | active, used, expired, released |
 | `registrations` | pending, confirmed, cancelled |
 | `payments` | pending, paid, failed |
-| `refunds` | pending, sent |
+| `refunds` | pending, sent, refused |
 
 ## Registration flow
 
@@ -131,10 +131,10 @@ A worker is the same Symfony code started with a different command, in its own c
 | --- | --- | --- |
 | Expire holds | 10 seconds | Marks overdue holds `expired` and subtracts 1 from `spots_taken` for each; a hold with a `pending` payment gets up to 2 more minutes (D-25) |
 | Settle payments | 30 seconds | Closes the request key of payments `pending` for over 30 seconds, then finishes or fails them (D-19) |
-| Send refunds | 30 seconds | Sends `pending` refunds, each with its own request key |
+| Send refunds | 30 seconds | Sends `pending` refunds, each with its own request key, and marks them `sent`, or `refused` if the provider won’t make them |
 | Send emails | 5 seconds | Sends unsent `outbox_emails` rows and retries failures with growing delays |
 | Check the counter | 1 minute | Compares `spots_taken` with active holds plus confirmed registrations, and logs any difference |
-| Report waiting work | 1 minute | Logs the number and oldest age of pending payments, pending refunds and unsent emails (NFR-12). `app:worker` does this, so the numbers keep coming if the other worker is down |
+| Report waiting work | 1 minute | Logs the number and oldest age of pending payments, pending refunds, refused refunds and unsent emails (NFR-12). `app:worker` does this, so the numbers keep coming if the other worker is down |
 
 Every job is safe to repeat, except that a crash at the wrong moment can send an email twice. That is better than never sending it.
 
@@ -145,9 +145,9 @@ The job that sends emails isn’t built yet, so they wait in `outbox_emails`. Bo
 - Settling payments and sending refunds work the same way. The worker claims the one that has been due the longest by moving its next try 30 seconds ahead, commits that, and only then calls the provider. So no transaction is open during the call, two workers never take the same one, and if a worker dies, its item is simply due again. A round only claims items that were due when it started. So it tries each one once at most, and always ends, however slow the provider is.
 - After 3 calls in a row without an answer, the round ends: the provider is probably down, and every other item would also wait for up to 5 seconds. Any answer starts the count again, so a few bad items don't end a round, and when one does end, the items it didn't reach come first in the next. Any other error is logged, and the round carries on with the next item.
 - A refund is marked `sent` only after the provider has answered. After a crash in between, it is sent again with the same request key, and the provider doesn't refund twice.
-- A refund that the provider refuses, because it knows no such charge (404) or has already refunded it with another key (409), is an answer about that refund only. It is logged as an error, stays `pending` and is tried again 30 seconds later, and the round carries on. Someone has to look into it: it shows in the log and as a growing age in the waiting work.
+- A refund that the provider refuses, because it knows no such charge (404) or has already refunded it with another key (409), is an answer about that refund only, so the round carries on. Asking again would get the same answer, so the refund becomes `refused`, is logged as an error once, and isn't tried again. Someone has to look into it. Until then it stays in the line about waiting work, and `app:payments:check` reports it. Once the cause is fixed, set it back by hand and the next round sends it, with the same request key: `UPDATE refunds SET status = 'pending' WHERE id = <id>;`
 - The check reads both numbers in one repeatable-read transaction, so holds taken during a rush don't look like differences. `app:counter:check` runs it by hand and exits with 1 if there is a difference.
-- `app:payments:check` is run by hand, in the same kind of transaction. It exits with 1 if a `paid` payment has neither a confirmed registration nor a refund, or if a `pending` payment and a `pending` registration don't come together.
+- `app:payments:check` is run by hand, in the same kind of transaction. It exits with 1 if a `paid` payment has neither a confirmed registration nor a refund, or if a `pending` payment and a `pending` registration don't come together, or if a refund is `refused`.
 - A job that fails is logged and runs again at its next turn. The database connection is closed after each job, so a database restart between rounds costs no failed job. A connection lost while the expiry job reads its holds, or during the counter check, fails that job, as does a database that stays unreachable; the next job connects afresh.
 - On SIGTERM a worker finishes the hold, payment, refund or job it is on and exits. The PHP image's default stop signal is SIGQUIT, so `compose.yaml` sets SIGTERM for both workers.
 - Unlike the web app, the workers see code changes only when restarted; `make up` restarts them.
@@ -170,6 +170,7 @@ Until the answer arrives, the runner sees “We’re confirming your payment”,
 | --- | --- |
 | Database restarts | Each PHP worker fails one request with 500, then reconnects (D-18). A payment request that the provider has already answered gets 202 instead |
 | The provider’s answer can’t be saved | Logs an error with the payment’s ID and answers 202. The payment stays `pending`, so it is settled like one without an answer |
+| The provider refuses a refund | Marks it `refused` and logs an error. The worker doesn’t try it again; someone fixes the cause and sets it back to `pending` |
 | Runner clicks Pay twice | The second request returns the first payment |
 | Runner closes the tab | The hold expires and the spot returns |
 | Email service is down | Emails wait in `outbox_emails`; registrations continue |
@@ -202,7 +203,7 @@ Errors are JSON, `{"error": "<code>"}`: 401 `not_signed_in`, 403 `forbidden`, 40
 Some endpoints need careful answers:
 
 - **`POST /holds`** takes `{"distanceId": 1}` and returns 201 with the new hold (`holdId`, `orderId`, `distanceId`, `priceCents`, `expiresAt`), 200 with the same body when repeated, or 409 with a reason: `sold_out`, `registration_closed` or `hold_exists`. An unknown or draft distance is 404 `not_found`.
-- **`GET /orders/{id}`** returns `id`, `status`, `priceCents`, `hold` (`holdId`, `distanceId`, `status`, `expiresAt`), `payment` (`status` of the latest payment, or null), `refund` (`status`, or null) and `registrationId` (null until the registration is confirmed). A refunded payment stays `paid`, so look at `refund` too. Everything is read in one repeatable-read transaction, so a payment that finishes meanwhile isn’t shown half done. Another runner’s order is 404 `not_found`.
+- **`GET /orders/{id}`** returns `id`, `status`, `priceCents`, `hold` (`holdId`, `distanceId`, `status`, `expiresAt`), `payment` (`status` of the latest payment, or null), `refund` (`status`: `pending`, `sent` or `refused`, or null) and `registrationId` (null until the registration is confirmed). A refunded payment stays `paid`, so look at `refund` too. Everything is read in one repeatable-read transaction, so a payment that finishes meanwhile isn’t shown half done. Another runner’s order is 404 `not_found`.
 - **`DELETE /holds/{id}`** returns 204 once the spot is back. A hold that doesn’t exist, or is another runner’s, is 404 `not_found`. The runner’s own hold that is already released, expired (or overdue) or used is 409 `hold_not_active`, so a second release gets 409. One with a pending payment is 409 `payment_pending`, also while it is kept after its 10 minutes (D-25).
 - **`POST /orders/{id}/payments`** takes the participant, the accepted waiver and a payment token, with an `Idempotency-Key` header of 16 to 64 letters, digits or hyphens. The answers are in the table below.
 - **`GET /registrations`** returns the runner’s own registrations, newest first, including `pending` ones: `id`, `orderId`, `status`, `participantName`, `eventName`, `distanceName` and `eventDate`.

@@ -401,11 +401,24 @@ final class RegistrationFinisherTest extends DatabaseTestCase
         ], explode("\n", trim($command->getDisplay())));
     }
 
+    public function testPaymentCheckReportsARefusedRefund(): void
+    {
+        $command = new CommandTester((new Application(static::$kernel))->find('app:payments:check'));
+        $this->payThenRefund('a@example.com', 'Runner A');
+        self::assertSame(0, $command->execute([]), $command->getDisplay());
+
+        $this->refuseRefunds();
+
+        self::assertSame(1, $command->execute([]));
+        self::assertSame('Refund 1: refused by the provider, for payment 1', trim($command->getDisplay()));
+    }
+
     public function testPaymentCheckIsNotFooledByAPaymentFinishedWhileItRuns(): void
     {
+        $this->payThenRefund('a@example.com', 'Runner A');
         [, $payment] = $this->pay();
-        // Finishes the payment, on the test's connection, after the check has read the
-        // payments and just before it reads the registrations.
+        // Finishes the payment and refuses the refund, on the test's connection, after the
+        // check has read the payments and just before it reads the registrations.
         $db = new class($this->db->getParams(), $this->db->getDriver()) extends Connection {
             public ?\Closure $beforeReadingRegistrations = null;
 
@@ -421,10 +434,17 @@ final class RegistrationFinisherTest extends DatabaseTestCase
         $finished = [];
         $db->beforeReadingRegistrations = function () use ($payment, &$finished): void {
             $finished[] = $this->finisher->finish($payment, ProviderResult::Charged);
+            $this->refuseRefunds();
         };
         $output = new BufferedOutput();
+        $requestIds = new RequestIdSubscriber();
+        $command = new PaymentCheckCommand(
+            $db,
+            new PaymentStore($db, $this->clock, $requestIds),
+            new RefundService($db, $this->clock, new FakePaymentProvider(), $requestIds, new NullLogger()),
+        );
 
-        $exitCode = (new PaymentCheckCommand($db, new PaymentStore($db, $this->clock, new RequestIdSubscriber())))($output);
+        $exitCode = $command($output);
 
         self::assertSame([FinishOutcome::Confirmed], $finished, 'no payment was finished during the check');
         self::assertSame('', $output->fetch());
@@ -497,6 +517,14 @@ final class RegistrationFinisherTest extends DatabaseTestCase
         $this->hold('blocker@example.com');
         self::assertSame(FinishOutcome::Refunded, $this->finisher->finish($payment, ProviderResult::Charged));
         $this->distanceId = $distanceId;
+    }
+
+    private function refuseRefunds(): void
+    {
+        $this->db->executeStatement(<<<'SQL'
+            UPDATE refunds
+            SET status = 'refused';
+            SQL);
     }
 
     private function deleteRegistration(HoldView $hold): void

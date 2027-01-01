@@ -3,13 +3,14 @@
 namespace App\Registration;
 
 use App\Payments\PaymentStore;
+use App\Payments\RefundService;
 use Doctrine\DBAL\Connection;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\OutputInterface;
 
 /**
- * Looks for payments and registrations that don't match (NFR-3, D-24).
+ * Looks for payments and registrations that don't match, and for refused refunds (NFR-3, D-24).
  *
  * It prints their IDs and repairs nothing. Exit code 1 means there is a problem.
  */
@@ -19,6 +20,7 @@ final class PaymentCheckCommand
     public function __construct(
         private readonly Connection $db,
         private readonly PaymentStore $payments,
+        private readonly RefundService $refunds,
     ) {
     }
 
@@ -77,6 +79,10 @@ final class PaymentCheckCommand
             if ('pending' !== ($registrations[$orderId] ?? null)) {
                 $problems[] = sprintf('Payment %d: pending, without a pending registration', $paymentId);
             }
+        }
+        // The runner is still owed the money, and only a person can get it moving.
+        foreach ($this->refunds->refused() as $refundId => $paymentId) {
+            $problems[] = sprintf('Refund %d: refused by the provider, for payment %d', $refundId, $paymentId);
         }
 
         return $problems;

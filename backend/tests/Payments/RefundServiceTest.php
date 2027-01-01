@@ -237,8 +237,33 @@ final class RefundServiceTest extends DatabaseTestCase
             $line = (new JsonFormatter())->format($record);
             self::assertStringNotContainsString($refused[$i], $line);
             self::assertStringNotContainsString($this->refundKeys()[$i], $line);
-            self::assertSame('pending', $this->refunds->statusFor($paymentIds[$i]));
+            self::assertSame('refused', $this->refunds->statusFor($paymentIds[$i]));
         }
+    }
+
+    public function testRefusedRefundIsNotTriedAgainUntilSomeoneSetsItBack(): void
+    {
+        $paymentId = $this->pendingRefund('charge-1');
+        $this->provider->refusedChargeKeys = ['charge-1'];
+        $this->refunds->sendDue();
+        $this->provider->refusedChargeKeys = [];
+
+        $this->clock->sleep(3600);
+        self::assertSame(0, $this->refunds->sendDue());
+        self::assertCount(1, $this->provider->refunds);
+        self::assertSame([1 => $paymentId], $this->refunds->refused());
+
+        // What docs/design.md tells people to do once the cause is fixed.
+        $this->db->executeStatement(<<<'SQL'
+            UPDATE refunds
+            SET status = 'pending'
+            WHERE id = 1;
+            SQL);
+
+        self::assertSame(1, $this->refunds->sendDue());
+        self::assertSame('sent', $this->refunds->statusFor($paymentId));
+        self::assertSame($this->provider->refunds[0], $this->provider->refunds[1]);
+        self::assertSame([], $this->refunds->refused());
     }
 
     /**
@@ -255,7 +280,7 @@ final class RefundServiceTest extends DatabaseTestCase
 
         self::assertSame(1, $this->refundsOn($this->db, $standIn)->sendDue());
 
-        self::assertSame(['pending', 'pending', 'sent'], array_map($this->refunds->statusFor(...), [...$unknown, $good]));
+        self::assertSame(['refused', 'refused', 'sent'], array_map($this->refunds->statusFor(...), [...$unknown, $good]));
     }
 
     public function testOneThatCannotBeSavedIsLoggedAndSkipped(): void

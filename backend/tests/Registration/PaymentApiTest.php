@@ -408,6 +408,16 @@ final class PaymentApiTest extends DatabaseTestCase
         $this->assertOrderShows(['status' => 'refunded', 'payment' => ['status' => 'paid'], 'refund' => ['status' => 'pending'], 'registrationId' => null]);
     }
 
+    public function testOrderShowsARefusedRefund(): void
+    {
+        $this->loseTheSpotDuringTheCharge();
+        $this->pay();
+        $this->provider->refusedChargeKeys = [self::KEY];
+        static::getContainer()->get(RefundService::class)->sendDue();
+
+        $this->assertOrderShows(['status' => 'refunded', 'payment' => ['status' => 'paid'], 'refund' => ['status' => 'refused'], 'registrationId' => null]);
+    }
+
     public function testOrderIsNotMixedUpByAPaymentFinishedWhileItIsRead(): void
     {
         $this->provider->losesAnswer = true;

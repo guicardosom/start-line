@@ -56,8 +56,8 @@ final class RefundService
     }
 
     /**
-     * @return string|null "pending" or "sent" (ck_refunds_status_valid). Null if the payment
-     *                     has no refund.
+     * @return string|null "pending", "sent" or "refused" (ck_refunds_status_valid). Null if the
+     *                     payment has no refund.
      */
     public function statusFor(int $paymentId): ?string
     {
@@ -80,7 +80,8 @@ final class RefundService
      *
      * A refund that fails is logged, and is due again in 30 seconds. After 3 calls in a row
      * without an answer the method returns, as PaymentSettler::settleDue() does. A refusal is an
-     * answer.
+     * answer: that refund becomes refused, and isn't tried again until someone who has fixed the
+     * cause sets it back to pending.
      *
      * Concurrency: Call outside a transaction. Safe to run in several workers: each claims
      * different refunds. If a worker dies after the provider refunded, the refund is sent again
@@ -126,13 +127,44 @@ final class RefundService
      */
     public function backlog(): Backlog
     {
-        return Backlog::fromRow($this->db->fetchAssociative(<<<'SQL'
+        return $this->backlogOf('pending');
+    }
+
+    /**
+     * Refunds that wait for a person, for the logs (NFR-12).
+     */
+    public function refusedBacklog(): Backlog
+    {
+        return $this->backlogOf('refused');
+    }
+
+    /**
+     * @return array<int, int> ID of each refused refund => payment ID.
+     */
+    public function refused(): array
+    {
+        return $this->db->fetchAllKeyValue(<<<'SQL'
             SELECT
-                count(*) AS count,
-                min(created_at) AS oldest
+                id,
+                payment_id
             FROM refunds
-            WHERE status = 'pending';
-            SQL), $this->clock->now());
+            WHERE status = 'refused'
+            ORDER BY id;
+            SQL);
+    }
+
+    private function backlogOf(string $status): Backlog
+    {
+        return Backlog::fromRow($this->db->fetchAssociative(
+            <<<'SQL'
+                SELECT
+                    count(*) AS count,
+                    min(created_at) AS oldest
+                FROM refunds
+                WHERE status = :status;
+                SQL,
+            ['status' => $status],
+        ), $this->clock->now());
     }
 
     /**
@@ -146,7 +178,14 @@ final class RefundService
     {
         $ids = ['refund_id' => $refund['id'], 'payment_id' => $refund['payment_id']];
         try {
-            $this->provider->refund($refund['request_key'], $refund['charge_key'], $refund['amount_cents']);
+            try {
+                $this->provider->refund($refund['request_key'], $refund['charge_key'], $refund['amount_cents']);
+            } catch (RefundRefused $e) {
+                $this->markRefused($refund['id']);
+                $this->logger->error('The provider refused a refund', $ids + ['exception' => $e]);
+
+                return false;
+            }
             // Only now. Marked before the call, a crash in between would lose the refund.
             $this->markSent($refund['id']);
             $this->logger->info('Sent a refund', $ids);
@@ -156,10 +195,6 @@ final class RefundService
             $this->logger->warning('No answer to a refund', $ids + ['exception' => $e]);
 
             throw $e;
-        } catch (RefundRefused $e) {
-            $this->logger->error('The provider refused a refund', $ids + ['exception' => $e]);
-
-            return false;
         } catch (\Throwable $e) {
             $this->logger->error('Could not send a refund', $ids + ['exception' => $e]);
 
@@ -214,6 +249,19 @@ final class RefundService
                     AND status = 'pending';
                 SQL,
             ['id' => $id, 'now' => $this->timestamp($this->clock->now())],
+        );
+    }
+
+    private function markRefused(int $id): void
+    {
+        $this->db->executeStatement(
+            <<<'SQL'
+                UPDATE refunds
+                SET status = 'refused'
+                WHERE id = :id
+                    AND status = 'pending';
+                SQL,
+            ['id' => $id],
         );
     }
 

@@ -285,6 +285,8 @@ final class WorkerTest extends DatabaseTestCase
             'oldest_pending_payment_seconds' => null,
             'pending_refunds' => 0,
             'oldest_pending_refund_seconds' => null,
+            'refused_refunds' => 0,
+            'oldest_refused_refund_seconds' => null,
             'unsent_emails' => 0,
             'oldest_unsent_email_seconds' => null,
         ], $this->waitingWork($log));
@@ -295,10 +297,14 @@ final class WorkerTest extends DatabaseTestCase
         $this->worker($db, $log)(new NullOutput(), rounds: 1);
 
         $waiting = $this->waitingWork($log);
-        self::assertSame([2, 1, 3], [$waiting['pending_payments'], $waiting['pending_refunds'], $waiting['unsent_emails']]);
+        self::assertSame(
+            [2, 1, 2, 3],
+            [$waiting['pending_payments'], $waiting['pending_refunds'], $waiting['refused_refunds'], $waiting['unsent_emails']],
+        );
         // The test itself may take a few seconds.
         self::assertEqualsWithDelta(300, $waiting['oldest_pending_payment_seconds'], 5);
         self::assertEqualsWithDelta(200, $waiting['oldest_pending_refund_seconds'], 5);
+        self::assertEqualsWithDelta(400, $waiting['oldest_refused_refund_seconds'], 5);
         self::assertEqualsWithDelta(100, $waiting['oldest_unsent_email_seconds'], 5);
     }
 
@@ -611,8 +617,9 @@ final class WorkerTest extends DatabaseTestCase
     }
 
     /**
-     * Two pending payments, one pending refund and three unsent emails, next to finished ones
-     * that are older. The oldest of each has waited 300, 200 and 100 seconds.
+     * Two pending payments, one pending refund, two refused refunds and three unsent emails,
+     * next to finished ones that are older. The oldest of each has waited 300, 200, 400 and 100
+     * seconds.
      */
     private function makeWorkWait(): void
     {
@@ -624,9 +631,20 @@ final class WorkerTest extends DatabaseTestCase
         $refunds->create($this->payment('paid', 900), 5000);
         $refunds->sendDue();
         $refunds->create($this->payment('paid', 900), 5000);
+        $refunds->create($this->payment('paid', 900), 5000);
         $this->db->executeStatement(<<<'SQL'
             UPDATE refunds
-            SET created_at = now() - CASE status WHEN 'sent' THEN interval '900 seconds' ELSE interval '200 seconds' END;
+            SET status = 'refused'
+            WHERE status = 'pending';
+            SQL);
+        $refunds->create($this->payment('paid', 900), 5000);
+        $this->db->executeStatement(<<<'SQL'
+            UPDATE refunds
+            SET created_at = now() - CASE status
+                WHEN 'sent' THEN interval '900 seconds'
+                WHEN 'refused' THEN interval '400 seconds'
+                ELSE interval '200 seconds'
+            END;
             SQL);
         $this->db->executeStatement(<<<'SQL'
             INSERT INTO outbox_emails (recipient, subject, body, status, created_at, next_attempt_at)

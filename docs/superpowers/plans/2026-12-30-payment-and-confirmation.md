@@ -460,8 +460,8 @@ If two orders use one new key at the same moment, `PaymentStore::start` returns 
 ### Task 6: Settle payments and send refunds
 
 **Files:**
-- Create: `backend/src/Shared/JobLoop.php`, `backend/src/Registration/PaymentSettler.php`, `ExternalWorkerCommand.php`
-- Modify: `WorkerCommand.php`, `backend/src/Payments/RefundService.php`, `compose.yaml`, `compose.loadtest.yaml`, `Makefile` (`up` restarts both workers), `docs/design.md`
+- Create: `backend/src/Shared/JobLoop.php`, `backend/src/Registration/PaymentSettler.php`, `ExternalWorkerCommand.php`, `backend/src/Payments/RefundRefused.php`, a migration for the refund status
+- Modify: `WorkerCommand.php`, `backend/src/Payments/RefundService.php`, `PaymentCheckCommand.php`, `compose.yaml`, `compose.loadtest.yaml`, `Makefile` (`up` restarts both workers), `docs/design.md`
 - Test: `backend/tests/Registration/PaymentSettlerTest.php`, `ExternalWorkerTest.php`, `backend/tests/Payments/RefundServiceTest.php`
 
 **Interfaces:**
@@ -491,8 +491,9 @@ If two orders use one new key at the same moment, `PaymentStore::start` returns 
 - [ ] **Step 4: Write the failing refund tests, then implement `sendDue`** the same way, with a claim on `refunds.next_attempt_at`
   - `testRefundIsSentOnce`; `testCrashAfterRefundingRepeatsWithTheSameKey` (the stand-in refunds once)
   - `testRefundIsRetriedAfterTheProviderRecovers`
+  - A refund the provider refuses (404 or 409) gets its own exception, `RefundRefused`, and becomes `refused`, a new status added by a new migration. It is logged as an error once and not claimed again until someone sets it back to `pending`. `app:payments:check` exits with 1 while there is one, and `GET /orders/{id}` shows it: `testRefusedRefundsDoNotEndTheRound`, `testRefusedRefundIsNotTriedAgainUntilSomeoneSetsItBack`, `testPaymentCheckReportsARefusedRefund`, `testOrderShowsARefusedRefund`
 
-- [ ] **Step 5: Add `app:worker:external`** and its service `worker-external`, copied from `worker`. Settle and refund every 30 seconds. `app:worker` also logs one line a minute with the number and oldest age of pending payments, pending refunds and unsent emails (NFR-12). It gets these from public methods of `App\Payments` and `App\Notifications` (NFR-14).
+- [ ] **Step 5: Add `app:worker:external`** and its service `worker-external`, copied from `worker`. Settle and refund every 30 seconds. `app:worker` also logs one line a minute with the number and oldest age of pending payments, pending refunds, refused refunds and unsent emails (NFR-12). It gets these from public methods of `App\Payments` and `App\Notifications` (NFR-14).
 
 - [ ] **Step 6: Include `request_id`** from the payment in every log line about it, so a runner's request can be followed into the worker. Test it.
 
