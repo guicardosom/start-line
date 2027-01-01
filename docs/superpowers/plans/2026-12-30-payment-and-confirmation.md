@@ -201,7 +201,7 @@ enum ProviderResult { case Charged; case Declined; case NeverCharged; }
 
 - `Payment` (readonly): `id`, `orderId`, `requestKey`, `amountCents`, `status`, `requestId`
 - `PaymentStore`:
-  - `start(int $orderId, int $amountCents, string $requestKey): Payment`, with `next_check_at` 30 seconds ahead
+  - `start(int $orderId, int $amountCents, string $requestKey): ?Payment`, with `next_check_at` 30 seconds ahead. Inserts with `ON CONFLICT (request_key) DO NOTHING` and returns null when the key is taken: a unique violation would put the key in PostgreSQL's log
   - `findByRequestKey(string $requestKey): ?Payment`
   - `latestForOrder(int $orderId): ?Payment`
   - `markPaid(int $id): bool` and `markFailed(int $id): bool`, false unless it was `pending`
@@ -212,7 +212,7 @@ enum ProviderResult { case Charged; case Declined; case NeverCharged; }
 | Request | Answer |
 |---|---|
 | `POST /charges` `{key, amountCents, token}` | 200 `{"status": "charged"}` or `declined`. A repeated key gets its first answer. A closed key gets 409 `{"status": "closed"}` |
-| `POST /charges/{key}/close` | 200 with `charged`, `declined` or `closed` |
+| `POST /charges/close` `{key}` | 200 with `charged`, `declined` or `closed`. The key is in the body, so it reaches no access log or error message |
 | `POST /refunds` `{key, chargeKey, amountCents}` | 200. A repeated key gets 200 again. 404 if there is no such charge, 409 if it was already refunded with another key |
 | `GET /totals` | `{"charges", "chargedCents", "refunds", "refundedCents"}`, for the tests in Task 8 |
 
@@ -274,7 +274,8 @@ The claim commits before the provider is called. If the worker dies, the payment
 
 **Files:**
 - Create: in `backend/src/Registration/`: `ParticipantDetails.php`, `CheckoutService.php`, `CheckoutOutcome.php`, `CheckoutResult.php`
-- Modify: `HoldService.php`, `HoldExpirer.php`, `ReleaseOutcome.php`, `HoldController.php`, `ReleaseHoldCommand.php`, `composer.json` (require `symfony/string`, already installed indirectly)
+- Modify: `HoldService.php`, `HoldExpirer.php`, `ReleaseOutcome.php`, `HoldController.php`, `ReleaseHoldCommand.php`, `composer.json` (require `symfony/string`, already installed indirectly), `docs/design.md` (the `POST /holds` steps, for kept holds)
+- Create also: `backend/src/Registration/PayOrderCommand.php`, `app:order:pay`, so the race tests can start payments from separate processes. Here it calls `start`; Task 5 switches it to `pay`
 - Test: `backend/tests/Registration/ParticipantDetailsTest.php`, `CheckoutStartTest.php`, `HoldConcurrencyTest.php`
 
 **Interfaces:**
@@ -288,7 +289,7 @@ The claim commits before the provider is called. If the worker dies, the payment
 
 - [ ] **Step 1: Write the failing participant tests**
 
-Valid: name 1 to 200 characters after trimming, birth date a real `YYYY-MM-DD` from 1900-01-01 to today, emergency contact name (1 to 200) and phone (3 to 30), `waiverAccepted` exactly `true`. `2026-02-30` is refused: PHP rolls it over to March 2 instead of failing.
+Valid: name 1 to 200 characters after trimming, birth date a real `YYYY-MM-DD` from 1900-01-01 to today, emergency contact name (1 to 200) and phone (3 to 30), `waiverAccepted` exactly `true`. A control character in any of them is refused: PostgreSQL rejects a NUL, which would be a 500. `2026-02-30` is refused: PHP rolls it over to March 2 instead of failing.
 
 `testNormalizedNameIgnoresCaseSpacingAndAccentEncoding`: `"  ANA   Lima "` gives `ana lima`; `"José"` typed with one code point or two gives the same value. `Jose` stays different from `José`.
 
@@ -326,15 +327,17 @@ Valid: name 1 to 200 characters after trimming, birth date a real `YYYY-MM-DD` f
 7. Reserve them (D-24): insert the `pending` registration with `ON CONFLICT (distance_id, normalized_name, birth_date) WHERE status IN ('pending', 'confirmed') DO NOTHING RETURNING id`. A plain insert that failed would abort the whole transaction in PostgreSQL. If no row comes back, read the other registration's status, roll everything back, and answer `AlreadyRegistered` if it is `confirmed`, otherwise `RegistrationInProgress`.
 8. Call `PaymentStore::start`.
 
-If two orders use one new key at the same moment, `uq_payments_request_key` rejects the second: answer `KeyReused`. Rethrow any other violation, as `startHold` does.
+If two orders use one new key at the same moment, `PaymentStore::start` returns null for the second: roll the whole transaction back, so no participant or pending registration is left, and answer `KeyReused`.
 
-- [ ] **Step 5: Block the release.** In `release`, check for a `pending` payment **after** the `UPDATE holds`, in the same transaction, and roll back if there is one. The `UPDATE` waits for a payment that is being started, and the next query then sees it.
+- [ ] **Step 5: Block the release.** In `release`, check for a `pending` payment **after** the `UPDATE holds`, in the same transaction, and roll back if there is one. The `UPDATE` waits for a payment that is being started, and the next query then sees it. An overdue hold matches no `UPDATE`: if `expire` then leaves it `active`, it was kept, so answer `PaymentPending`, not `NotActive`.
 
 - [ ] **Step 6: Keep a hold whose payment is pending (D-25).** In `HoldExpirer::expire`, after the `UPDATE holds` and in the same transaction: if the hold is less than 2 minutes overdue and its order has a `pending` registration, roll back and return false. Check after the `UPDATE`, for the same reason as in Step 5. The registration stands for the payment here, because this module can't query `payments`. In `startHold`, return an active hold as `Existing` only if it isn't overdue, otherwise answer `HoldExists`.
 
 - [ ] **Step 7: Write the race test** `testReleaseRacingAPaymentStartNeverDoesBoth`, with real processes held at a gate as `RunsInParallel` does. Run it 10 times: each run ends with either a released hold and no payment, or an active hold and one pending payment. Moving the check before the `UPDATE` must make it fail.
 
 - [ ] **Step 8: Write the race test** `testSameParticipantFromTwoAccountsStartsOnePayment`, also with real processes, 10 runs: one `Started`, one `RegistrationInProgress`, and one payment in total. Removing the unique index must make it fail.
+
+- [ ] **Step 8b: Write the race test** `testOneNewKeyOnTwoOrdersStartsOnePayment`, with real processes, two accounts and two different participants: one `Started`, one `KeyReused`, and in total one participant, one pending registration and one payment. The losing order's hold stays active.
 
 - [ ] **Step 9: Run `make test`.** Expected: PASS.
 - [ ] **Step 10: Commit** `feat: start a payment for a held spot`
@@ -345,16 +348,18 @@ If two orders use one new key at the same moment, `uq_payments_request_key` reje
 
 **Files:**
 - Create: `backend/src/Registration/RegistrationFinisher.php`, `FinishOutcome.php`, `PaymentCheckCommand.php`, `backend/src/Payments/RefundService.php`, `backend/src/Notifications/Outbox.php`
-- Modify: `backend/src/Registration/CounterCheck.php`
+- Modify: `backend/src/Registration/CounterCheck.php`, `backend/src/Accounts/AccountRepository.php`, `backend/src/Events/EventCatalog.php`, `backend/src/Payments/PaymentStore.php`
 - Test: `backend/tests/Registration/RegistrationFinisherTest.php`, `RegistrationConcurrencyTest.php`, `WorkerTest.php` (counter check)
 
 **Interfaces:**
-- Consumes: `PaymentStore`, `SpotCounter`, `HoldExpirer::expire`, `AccountRepository::findById` (its `AccountUser` holds the email)
+- Consumes: `PaymentStore`, `SpotCounter`, `HoldExpirer::expire`, `AccountRepository::emailFor(int $id): ?string`, new. The email stays out of `AccountUser`, which is saved in the session
 - Produces:
   - `RegistrationFinisher::finish(Payment $payment, ProviderResult $result): FinishOutcome` with `Confirmed`, `Refunded`, `Failed`. Repeating it returns the first outcome.
   - `RefundService::create(int $paymentId, int $amountCents): void`
   - `Outbox::queue(string $recipient, string $subject, string $body): void`, to be called inside the caller's transaction
-  - `app:payments:check`: exits with 1 if a `paid` payment has neither a confirmed registration nor a refund, or a `pending` registration has no `pending` payment
+  - `app:payments:check`: exits with 1 if a `paid` payment has neither a confirmed registration nor a refund, a `pending` registration has no `pending` payment, or a `pending` payment has no `pending` registration. It reads payments, refunds and registrations in one repeatable-read transaction, as `CounterCheck` does, so a payment finishing between two queries isn't an error. It reaches `payments` and `refunds` through public methods of `App\Payments` (NFR-14)
+  - `EventCatalog::distanceNames(array $distanceIds): array`, distance ID to event name, distance name and event date (moved here from Task 5)
+  - The confirmation and refund emails name the event, distance, date, participant and amount
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -370,6 +375,8 @@ If two orders use one new key at the same moment, `uq_payments_request_key` reje
 | `testFinishingTwiceChangesNothing` | same outcome, one registration, one email |
 | `testAFailureRollsEverythingBack` | make the email insert throw: payment and registration still `pending`, hold still `active` |
 | `testCounterCheckIncludesRegistrations` | clean after confirm, late confirm, refund and expiry together |
+| `testPaymentCheckFindsEachProblem` | each of the three problems above is reported |
+| `testPaymentCheckIsNotFooledByAPaymentFinishedWhileItRuns` | finish a payment between its queries: no problem reported |
 
 - [ ] **Step 2: Run `make test`.** Expected: FAIL.
 
@@ -404,8 +411,7 @@ If two orders use one new key at the same moment, `uq_payments_request_key` reje
 - Consumes: `CheckoutService::start`, `PaymentProvider::charge`, `RegistrationFinisher::finish`
 - Produces: `CheckoutService::pay(int $accountId, int $orderId, ParticipantDetails $participant, string $requestKey, string $token): PayResult`
 - Produces: `PayResult(PayOutcome $outcome, ?int $registrationId = null)`. `PayOutcome` has one case per row of the answers below: `Confirmed`, `Pending`, `Failed`, `Refunded`, `HoldNotActive`, `AlreadyRegistered`, `RegistrationInProgress`, `KeyReused`, `NotFound`
-- Produces: console command `app:order:pay`, which prints the outcome, for the concurrency test (like `app:hold:create`)
-- Produces: `EventCatalog::distanceNames(array $distanceIds): array`, distance ID to event name, distance name and event date
+- Consumes: `app:order:pay` from Task 3, now calling `pay`, and `EventCatalog::distanceNames` from Task 4
 
 `POST /orders/{id}/payments`, with an `Idempotency-Key` header of 16 to 64 letters, digits or hyphens:
 
@@ -436,6 +442,7 @@ If two orders use one new key at the same moment, `uq_payments_request_key` reje
   - `testFreeRaceGoesThroughTheSameSteps`: price 0 is confirmed with a payment of 0
   - `testNoTransactionIsOpenDuringTheCharge`: the fake checks `isTransactionActive()`
   - `testNothingPersonalIsLogged`: the log has no name, phone, token or request key
+  - `testRepeatingARefundedPaymentSaysRefunded`: 409 `refunded`, not confirmed, although the payment is `paid`
 
 - [ ] **Step 2: Implement `pay` and the controller.** Only `Started` calls the provider. On `ProviderUnavailable`, log the payment ID and answer 202: the worker settles it.
 
@@ -483,11 +490,14 @@ If two orders use one new key at the same moment, `uq_payments_request_key` reje
   - `testRefundIsSentOnce`; `testCrashAfterRefundingRepeatsWithTheSameKey` (the stand-in refunds once)
   - `testRefundIsRetriedAfterTheProviderRecovers`
 
-- [ ] **Step 5: Add `app:worker:external`** and its service `worker-external`, copied from `worker`. Settle and refund every 30 seconds. `app:worker` also logs one line a minute with the number and oldest age of pending payments, pending refunds and unsent emails (NFR-12).
+- [ ] **Step 5: Add `app:worker:external`** and its service `worker-external`, copied from `worker`. Settle and refund every 30 seconds. `app:worker` also logs one line a minute with the number and oldest age of pending payments, pending refunds and unsent emails (NFR-12). It gets these from public methods of `App\Payments` and `App\Notifications` (NFR-14).
 
 - [ ] **Step 6: Include `request_id`** from the payment in every log line about it, so a runner's request can be followed into the worker. Test it.
 
-- [ ] **Step 7: Run `make test`, then check by hand.** Pay with `tok_timeout` through nginx: 202 after about 5 seconds, `confirmed` on `GET /orders/{id}` within 90. Then stop `payments`, pay (202), and start it again: also confirmed.
+- [ ] **Step 7: Run `make test`, then check by hand.** Check three cases through nginx:
+  1. Pay with `tok_timeout`: 202 after about 5 seconds, `confirmed` on `GET /orders/{id}` within 90.
+  2. Pay with `tok_timeout`, stop `payments` right after the 202, and start it again: `confirmed`, with one charge (`GET /totals`).
+  3. Stop `payments`, pay (202), and start it again: the charge never arrived, so the payment ends `failed` (D-19). The hold stays if its time isn't up, and paying again works.
 
 - [ ] **Step 8: Update `docs/design.md`, then commit** `feat: settle payments and send refunds in the background`
 
@@ -516,7 +526,7 @@ If two orders use one new key at the same moment, `uq_payments_request_key` reje
 
 - [ ] **Step 2: Implement `sendDue`.** End the round only when the server can't be reached; if it refuses one email, carry on with the next. Claim one, which raises `attempts` and moves `next_attempt_at` forward, commit, send, mark `sent`. A crash after sending sends it twice, which D-8 accepts. Exceptions from the mailer can contain the address, so log their class and not their message.
 
-- [ ] **Step 3: Add Mailpit** as service `mail`, with its web page on `127.0.0.1:8025`. Pin the newest stable version tag. `MAILER_DSN=smtp://mail:1025` with a 10-second timeout, and `null://null` in tests. Run the job every 5 seconds.
+- [ ] **Step 3: Add Mailpit** as service `mail`, with its web page on `127.0.0.1:8025`. Pin the newest stable version tag. `MAILER_DSN=smtp://mail:1025` with a 10-second timeout, and `null://null` in tests. Run the job every 5 seconds. Send from `no-reply@start-line.example`.
 
 - [ ] **Step 4: Run `make test`, then check AT-6 by hand.** Stop `mail`, pay for a race (200), wait 10 minutes, start it. Expected: the email shows at `http://localhost:8025` within 5 minutes, and exactly once.
 
@@ -534,7 +544,7 @@ If two orders use one new key at the same moment, `uq_payments_request_key` reje
 - Consumes: the checkout API, `app:counter:check`, `app:payments:check`, `GET /totals`
 - Produces: `make loadtest PAY=1 TOKEN=tok_ok THINK_SECONDS=30`, and `make crashtest`
 
-- [ ] **Step 1: Let winners pay.** With `PAY=1`, a runner who gets a hold waits a random time up to `THINK_SECONDS`, then pays for a participant named after their number. Thresholds: `registrations_confirmed` equals the number of spots, and event and hold p95 stay under 1 second. Report payment p95 without a threshold. Start each run with an empty stand-in, and run both checks at the end.
+- [ ] **Step 1: Let winners pay.** With `PAY=1`, a runner who gets a hold waits a random time up to `THINK_SECONDS`, then pays for a participant named after their number. Thresholds: event and hold p95 stay under 1 second. Give the scenario a `gracefulStop` longer than `THINK_SECONDS` plus a payment, so k6 doesn't cut off runners who are waiting to pay. k6 sees only immediate 200s, so after the rush `run.sh` waits until no payment is pending, then fails unless the confirmed registrations in the database equal the number of spots. Report payment p95 without a threshold. Start each run with an empty stand-in, and run both checks at the end.
 
 - [ ] **Step 2: Run AT-1 and record it**, 60-second rush, normal stack values (`WORKERS=20 MAX_CONNECTIONS=100`), 3 runs each:
 
