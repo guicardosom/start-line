@@ -80,7 +80,7 @@ final class PaymentCheckCommand
                 $problems[] = sprintf('Payment %d: pending, without a pending registration', $paymentId);
             }
         }
-        // The runner is still owed the money, and only a person can get it moving.
+        // The runner may still be owed the money, so someone has to check.
         foreach ($this->refunds->refused() as $refundId => $paymentId) {
             $problems[] = sprintf('Refund %d: refused by the provider, for payment %d', $refundId, $paymentId);
         }

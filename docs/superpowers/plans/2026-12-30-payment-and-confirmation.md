@@ -357,7 +357,7 @@ If two orders use one new key at the same moment, `PaymentStore::start` returns 
   - `RegistrationFinisher::finish(Payment $payment, ProviderResult $result): FinishOutcome` with `Confirmed`, `Refunded`, `Failed`. Repeating it returns the first outcome.
   - `RefundService::create(int $paymentId, int $amountCents): void`
   - `Outbox::queue(string $recipient, string $subject, string $body): void`, to be called inside the caller's transaction
-  - `app:payments:check`: exits with 1 if a `paid` payment has neither a confirmed registration nor a refund, a `pending` registration has no `pending` payment, or a `pending` payment has no `pending` registration. It reads payments, refunds and registrations in one repeatable-read transaction, as `CounterCheck` does, so a payment finishing between two queries isn't an error. It reaches `payments` and `refunds` through public methods of `App\Payments` (NFR-14)
+  - `app:payments:check`: exits with 1 if a `paid` payment has neither a confirmed registration nor a refund, a `pending` registration has no `pending` payment, a `pending` payment has no `pending` registration, or a refund is `refused` (added in Task 6). It reads payments, refunds and registrations in one repeatable-read transaction, as `CounterCheck` does, so a payment finishing between two queries isn't an error. It reaches `payments` and `refunds` through public methods of `App\Payments` (NFR-14)
   - `EventCatalog::distanceNames(array $distanceIds): array`, distance ID to event name, distance name and event date (moved here from Task 5)
   - The confirmation and refund emails name the event, distance, date, participant and amount
 
@@ -491,7 +491,7 @@ If two orders use one new key at the same moment, `PaymentStore::start` returns 
 - [ ] **Step 4: Write the failing refund tests, then implement `sendDue`** the same way, with a claim on `refunds.next_attempt_at`
   - `testRefundIsSentOnce`; `testCrashAfterRefundingRepeatsWithTheSameKey` (the stand-in refunds once)
   - `testRefundIsRetriedAfterTheProviderRecovers`
-  - A refund the provider refuses (404 or 409) gets its own exception, `RefundRefused`, and becomes `refused`, a new status added by a new migration. It is logged as an error once and not claimed again until someone sets it back to `pending`. `app:payments:check` exits with 1 while there is one, and `GET /orders/{id}` shows it: `testRefusedRefundsDoNotEndTheRound`, `testRefusedRefundIsNotTriedAgainUntilSomeoneSetsItBack`, `testPaymentCheckReportsARefusedRefund`, `testOrderShowsARefusedRefund`
+  - A refund the provider refuses (404 or 409) gets its own exception, `RefundRefused`, and becomes `refused`, a new status added by a new migration. It is logged as an error once and not claimed again. Someone settles it by hand: after a 404 they fix the cause and set it back to `pending`, after a 409 they confirm that the money went back and set it to `sent`. `app:payments:check` exits with 1 while there is one, and `GET /orders/{id}` shows it: `testRefusedRefundsDoNotEndTheRound`, `testRefusedRefundIsNotTriedAgainUntilSomeoneSetsItBack`, `testPaymentCheckReportsARefusedRefund`, `testOrderShowsARefusedRefund`
 
 - [ ] **Step 5: Add `app:worker:external`** and its service `worker-external`, copied from `worker`. Settle and refund every 30 seconds. `app:worker` also logs one line a minute with the number and oldest age of pending payments, pending refunds, refused refunds and unsent emails (NFR-12). It gets these from public methods of `App\Payments` and `App\Notifications` (NFR-14).
 

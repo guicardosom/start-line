@@ -80,8 +80,8 @@ final class RefundService
      *
      * A refund that fails is logged, and is due again in 30 seconds. After 3 calls in a row
      * without an answer the method returns, as PaymentSettler::settleDue() does. A refusal is an
-     * answer: that refund becomes refused, and isn't tried again until someone who has fixed the
-     * cause sets it back to pending.
+     * answer: that refund becomes refused and isn't tried again. Someone has to settle it by
+     * hand, as docs/design.md describes.
      *
      * Concurrency: Call outside a transaction. Safe to run in several workers: each claims
      * different refunds. If a worker dies after the provider refunded, the refund is sent again
@@ -123,7 +123,7 @@ final class RefundService
     }
 
     /**
-     * Refunds that aren't sent yet, for the logs (NFR-12).
+     * Pending refunds, for the logs (NFR-12). Refused ones are in refusedBacklog().
      */
     public function backlog(): Backlog
     {

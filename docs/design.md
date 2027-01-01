@@ -145,7 +145,9 @@ The job that sends emails isn’t built yet, so they wait in `outbox_emails`. Bo
 - Settling payments and sending refunds work the same way. The worker claims the one that has been due the longest by moving its next try 30 seconds ahead, commits that, and only then calls the provider. So no transaction is open during the call, two workers never take the same one, and if a worker dies, its item is simply due again. A round only claims items that were due when it started. So it tries each one once at most, and always ends, however slow the provider is.
 - After 3 calls in a row without an answer, the round ends: the provider is probably down, and every other item would also wait for up to 5 seconds. Any answer starts the count again, so a few bad items don't end a round, and when one does end, the items it didn't reach come first in the next. Any other error is logged, and the round carries on with the next item.
 - A refund is marked `sent` only after the provider has answered. After a crash in between, it is sent again with the same request key, and the provider doesn't refund twice.
-- A refund that the provider refuses, because it knows no such charge (404) or has already refunded it with another key (409), is an answer about that refund only, so the round carries on. Asking again would get the same answer, so the refund becomes `refused`, is logged as an error once, and isn't tried again. Someone has to look into it. Until then it stays in the line about waiting work, and `app:payments:check` reports it. Once the cause is fixed, set it back by hand and the next round sends it, with the same request key: `UPDATE refunds SET status = 'pending' WHERE id = <id>;`
+- A refund that the provider refuses, because it knows no such charge (404) or has already refunded it with another key (409), is an answer about that refund only, so the round carries on. Asking again would get the same answer, so the refund becomes `refused`, is logged as an error once, and isn't tried again. Someone has to look into it. Until then it stays in the line about waiting work, and `app:payments:check` reports it. The logged error names the HTTP status, and what to do by hand depends on it:
+  - **404, no such charge:** the money has not gone back. Fix the cause, then set the refund back to `pending`, and the next round sends it with the same request key: `UPDATE refunds SET status = 'pending' WHERE id = <id> AND status = 'refused';`
+  - **409, already refunded with another key:** the provider will refuse our key for ever, so don't set it back to `pending`. Confirm at the provider that the full amount went back, then record that: `UPDATE refunds SET status = 'sent', sent_at = <when it went back> WHERE id = <id> AND status = 'refused';`. If it didn't all go back, leave the refund `refused` until that is sorted out with the provider.
 - The check reads both numbers in one repeatable-read transaction, so holds taken during a rush don't look like differences. `app:counter:check` runs it by hand and exits with 1 if there is a difference.
 - `app:payments:check` is run by hand, in the same kind of transaction. It exits with 1 if a `paid` payment has neither a confirmed registration nor a refund, or if a `pending` payment and a `pending` registration don't come together, or if a refund is `refused`.
 - A job that fails is logged and runs again at its next turn. The database connection is closed after each job, so a database restart between rounds costs no failed job. A connection lost while the expiry job reads its holds, or during the counter check, fails that job, as does a database that stays unreachable; the next job connects afresh.
@@ -170,7 +172,7 @@ Until the answer arrives, the runner sees “We’re confirming your payment”,
 | --- | --- |
 | Database restarts | Each PHP worker fails one request with 500, then reconnects (D-18). A payment request that the provider has already answered gets 202 instead |
 | The provider’s answer can’t be saved | Logs an error with the payment’s ID and answers 202. The payment stays `pending`, so it is settled like one without an answer |
-| The provider refuses a refund | Marks it `refused` and logs an error. The worker doesn’t try it again; someone fixes the cause and sets it back to `pending` |
+| The provider refuses a refund | Marks it `refused` and logs an error. The worker doesn’t try it again. Someone settles it by hand: after a 404, fix the cause and set it back to `pending`; after a 409, confirm that the money went back and set it to `sent` (see “Background worker”) |
 | Runner clicks Pay twice | The second request returns the first payment |
 | Runner closes the tab | The hold expires and the spot returns |
 | Email service is down | Emails wait in `outbox_emails`; registrations continue |
@@ -264,7 +266,7 @@ Each request gets an ID that appears in every log line it causes, as `extra.requ
 - Holds taken, expired and refused
 - Payments by result, and the age of the oldest `pending` one
 - Time spent waiting for database locks, and open connections
-- Busy PHP workers, unsent emails and pending refunds
+- Busy PHP workers, unsent emails, and pending and refused refunds
 
 ## Load testing
 

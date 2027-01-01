@@ -253,7 +253,7 @@ final class RefundServiceTest extends DatabaseTestCase
         self::assertCount(1, $this->provider->refunds);
         self::assertSame([1 => $paymentId], $this->refunds->refused());
 
-        // What docs/design.md tells people to do once the cause is fixed.
+        // What docs/design.md says to do after a 404, once the cause is fixed.
         $this->db->executeStatement(<<<'SQL'
             UPDATE refunds
             SET status = 'pending'
