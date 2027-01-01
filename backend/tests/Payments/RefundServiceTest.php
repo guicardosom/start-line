@@ -178,6 +178,49 @@ final class RefundServiceTest extends DatabaseTestCase
         self::assertSame(['charge-1', 'charge-2', 'charge-3', 'charge-1'], array_column($this->provider->refunds, 'chargeKey'));
     }
 
+    public function testRefusedRefundsDoNotEndTheRound(): void
+    {
+        $refused = ['charge-1', 'charge-2', 'charge-3'];
+        $paymentIds = array_map($this->pendingRefund(...), $refused);
+        $this->clock->sleep(1);
+        $good = $this->pendingRefund('charge-4');
+        $this->provider->refusedChargeKeys = $refused;
+
+        self::assertSame(1, $this->refunds->sendDue());
+
+        self::assertSame('sent', $this->refunds->statusFor($good));
+        $records = array_values(array_filter(
+            static::getContainer()->get('monolog.handler.test')->getRecords(),
+            fn (LogRecord $record): bool => 'The provider refused a refund' === $record->message,
+        ));
+        self::assertCount(3, $records);
+        foreach ($records as $i => $record) {
+            self::assertSame('Error', $record->level->name);
+            self::assertSame([$i + 1, $paymentIds[$i]], [$record->context['refund_id'], $record->context['payment_id']]);
+            $line = (new JsonFormatter())->format($record);
+            self::assertStringNotContainsString($refused[$i], $line);
+            self::assertStringNotContainsString($this->refundKeys()[$i], $line);
+            self::assertSame('pending', $this->refunds->statusFor($paymentIds[$i]));
+        }
+    }
+
+    /**
+     * The same against the real stand-in, which has never seen the first two charges.
+     */
+    public function testTheStandInsRefusalsDoNotEndTheRound(): void
+    {
+        $standIn = new HttpPaymentProvider(HttpClient::create(), 'http://payments:8080');
+        $unknown = [$this->pendingRefund(bin2hex(random_bytes(16))), $this->pendingRefund(bin2hex(random_bytes(16)))];
+        $this->clock->sleep(1);
+        $chargeKey = bin2hex(random_bytes(16));
+        $standIn->charge($chargeKey, 4500, 'tok_ok');
+        $good = $this->pendingRefund($chargeKey);
+
+        self::assertSame(1, $this->refundsOn($this->db, $standIn)->sendDue());
+
+        self::assertSame(['pending', 'pending', 'sent'], array_map($this->refunds->statusFor(...), [...$unknown, $good]));
+    }
+
     public function testOneThatCannotBeSavedIsLoggedAndSkipped(): void
     {
         $first = $this->pendingRefund('charge-1');

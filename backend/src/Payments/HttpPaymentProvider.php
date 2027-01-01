@@ -39,6 +39,10 @@ final class HttpPaymentProvider implements PaymentProvider
     {
         [$status] = $this->post('/refunds', ['key' => $refundKey, 'chargeKey' => $chargeKey, 'amountCents' => $amountCents]);
 
+        // No such charge, or already refunded with another key.
+        if (404 === $status || 409 === $status) {
+            throw new RefundRefused(sprintf('The payment provider refused a refund (HTTP %d).', $status));
+        }
         if (200 !== $status) {
             throw new ProviderUnavailable(sprintf('The payment provider answered %d to a refund.', $status));
         }

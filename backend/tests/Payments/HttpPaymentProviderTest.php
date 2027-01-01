@@ -5,7 +5,9 @@ namespace App\Tests\Payments;
 use App\Payments\HttpPaymentProvider;
 use App\Payments\ProviderResult;
 use App\Payments\ProviderUnavailable;
+use App\Payments\RefundRefused;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
@@ -93,21 +95,29 @@ final class HttpPaymentProviderTest extends TestCase
     /**
      * @return iterable<string, array{MockResponse}>
      */
-    public static function failedRefunds(): iterable
+    public static function unansweredRefunds(): iterable
     {
-        yield 'no such charge' => [new MockResponse('', ['http_code' => 404])];
-        yield 'already refunded' => [new MockResponse('', ['http_code' => 409])];
+        yield 'bad request' => [new MockResponse('', ['http_code' => 400])];
         yield 'server error' => [new MockResponse('', ['http_code' => 500])];
         yield 'other success status' => [new MockResponse('', ['http_code' => 202])];
         yield 'timeout' => [new MockResponse('', ['error' => 'Idle timeout reached'])];
     }
 
-    #[DataProvider('failedRefunds')]
-    public function testRefundThrowsForAnythingButOk(MockResponse $response): void
+    #[DataProvider('unansweredRefunds')]
+    public function testRefundThrowsWhenItMayNotHaveHappened(MockResponse $response): void
     {
         $this->expectException(ProviderUnavailable::class);
 
         $this->provider($response)->refund('refund-1', 'key-1', 4500);
+    }
+
+    #[TestWith([404])] // no such charge
+    #[TestWith([409])] // already refunded with another key
+    public function testRefusedRefundHasItsOwnException(int $status): void
+    {
+        $this->expectException(RefundRefused::class);
+
+        $this->provider(new MockResponse('', ['http_code' => $status]))->refund('refund-1', 'key-1', 4500);
     }
 
     private function provider(MockResponse $response): HttpPaymentProvider

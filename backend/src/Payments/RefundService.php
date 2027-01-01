@@ -76,7 +76,8 @@ final class RefundService
      * Sends every refund that is due to the provider, the longest waiting first.
      *
      * A refund that fails is logged, and is due again in 30 seconds. If the provider gives no
-     * answer, the call ends there, as PaymentSettler::settleDue() does.
+     * answer, the call ends there, as PaymentSettler::settleDue() does. A refused refund doesn't
+     * end it: someone has to look into that one, and the others can still be sent.
      *
      * Concurrency: Call outside a transaction. Safe to run in several workers: each claims
      * different refunds. If a worker dies after the provider refunded, the refund is sent again
@@ -147,6 +148,10 @@ final class RefundService
             $this->logger->warning('No answer to a refund', $ids + ['exception' => $e]);
 
             throw $e;
+        } catch (RefundRefused $e) {
+            $this->logger->error('The provider refused a refund', $ids + ['exception' => $e]);
+
+            return false;
         } catch (\Throwable $e) {
             $this->logger->error('Could not send a refund', $ids + ['exception' => $e]);
 

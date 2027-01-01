@@ -5,6 +5,7 @@ namespace App\Tests\Support;
 use App\Payments\PaymentProvider;
 use App\Payments\ProviderResult;
 use App\Payments\ProviderUnavailable;
+use App\Payments\RefundRefused;
 
 /**
  * The provider in tests: services.yaml uses it when APP_ENV=test. Like the stand-in, it
@@ -25,6 +26,9 @@ final class FakePaymentProvider implements PaymentProvider
 
     /** @var list<string> Request keys that get no answer, while the others do. */
     public array $unreachableKeys = [];
+
+    /** @var list<string> Charge keys whose refunds are refused. */
+    public array $refusedChargeKeys = [];
 
     /** charge() and refund() do their work and then throw, as when the answer is lost. */
     public bool $losesAnswer = false;
@@ -72,6 +76,9 @@ final class FakePaymentProvider implements PaymentProvider
         $this->refunds[] = ['key' => $refundKey, 'chargeKey' => $chargeKey, 'amountCents' => $amountCents];
         $this->writeToFile($refundKey);
         $this->failIf($this->unreachable || \in_array($refundKey, $this->unreachableKeys, true));
+        if (\in_array($chargeKey, $this->refusedChargeKeys, true)) {
+            throw new RefundRefused('The fake provider was told to refuse.');
+        }
         $this->killIfAsked();
         $this->failIf($this->losesAnswer);
     }

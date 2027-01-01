@@ -37,6 +37,8 @@ interface PaymentProvider
      *
      * @throws ProviderUnavailable If the refund isn't known to have happened. Send it again
      *                             with the same refund key.
+     * @throws RefundRefused       If the provider won't make this refund: it knows no such
+     *                             charge, or refunded it with another key.
      */
     public function refund(#[\SensitiveParameter] string $refundKey, #[\SensitiveParameter] string $chargeKey, int $amountCents): void;
 }
