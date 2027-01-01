@@ -6,9 +6,12 @@ use App\Payments\PaymentProvider;
 use App\Payments\PaymentStore;
 use App\Payments\ProviderResult;
 use App\Payments\RefundService;
+use App\Registration\CheckoutService;
 use App\Registration\HoldExpirer;
 use App\Registration\HoldService;
 use App\Registration\OrderReader;
+use App\Registration\ParticipantDetails;
+use App\Registration\PayOutcome;
 use App\Registration\RegistrationFinisher;
 use App\Shared\RequestIdSubscriber;
 use App\Tests\Support\ApiRequests;
@@ -19,6 +22,7 @@ use Doctrine\DBAL\Connection;
 use Monolog\Formatter\JsonFormatter;
 use Monolog\Level;
 use PHPUnit\Framework\Attributes\TestWith;
+use Psr\Log\NullLogger;
 use Symfony\Component\Clock\NativeClock;
 
 final class PaymentApiTest extends DatabaseTestCase
@@ -107,6 +111,67 @@ final class PaymentApiTest extends DatabaseTestCase
 
             $this->assertPending();
         }
+        self::assertCount(1, $this->provider->charges);
+    }
+
+    public function testChargeWhoseResultCannotBeSavedIsPending(): void
+    {
+        // finish() marks the payment paid, then throws because there is nothing to confirm.
+        $this->provider->duringCharge = function (): void {
+            $this->db->executeStatement(<<<'SQL'
+                DELETE FROM registrations;
+                SQL);
+        };
+
+        $this->pay();
+
+        $this->assertPending();
+        $logged = $this->whatTheAppWouldLog();
+        self::assertMatchesRegularExpression('/"message":"Could not save the result of a payment","context":\{"payment_id":1,.*"level_name":"ERROR"/', $logged);
+        self::assertStringNotContainsString(self::KEY, $logged);
+        self::assertStringNotContainsString('tok_ok', $logged);
+        // An open transaction would stay on the reused connection (D-18), and would show the
+        // payment as paid here.
+        self::assertFalse($this->db->isTransactionActive());
+        self::assertFalse($this->db->getNativeConnection()->inTransaction());
+        self::assertSame('pending', $this->value('payments', 'status'));
+
+        $this->pay();
+
+        $this->assertPending();
+        self::assertCount(1, $this->provider->charges);
+    }
+
+    public function testSavedResultThatCannotBeReadIsPending(): void
+    {
+        // Fails the query for the result, once the payment has been finished.
+        $db = new class($this->db->getParams(), $this->db->getDriver()) extends Connection {
+            public function fetchAssociative(string $query, array $params = [], array $types = []): array|false
+            {
+                return str_contains($query, 'AS registration_id')
+                    ? throw new \RuntimeException('The connection was lost.')
+                    : parent::fetchAssociative($query, $params, $types);
+            }
+        };
+        $container = static::getContainer();
+        $checkout = new CheckoutService(
+            $db,
+            new PaymentStore($db, new NativeClock(), new RequestIdSubscriber()),
+            $container->get(HoldExpirer::class),
+            new NativeClock(),
+            $this->provider,
+            $container->get(RegistrationFinisher::class),
+            new NullLogger(),
+        );
+
+        $result = $checkout->pay($this->accountId, $this->orderId, ParticipantDetails::fromArray(Fixtures::paymentBody()), self::KEY, 'tok_ok');
+
+        self::assertSame(PayOutcome::Pending, $result->outcome);
+        self::assertSame('paid', $this->value('payments', 'status'));
+
+        // A repeat reads the result again.
+        $this->pay();
+        self::assertResponseStatusCodeSame(200);
         self::assertCount(1, $this->provider->charges);
     }
 
@@ -250,6 +315,26 @@ final class PaymentApiTest extends DatabaseTestCase
 
             $this->assertNotCharged(404, 'not_found');
         }
+    }
+
+    /**
+     * A saved payment is answered before most checks, so it must not be reached by someone else.
+     */
+    public function testAnotherRunnersPaidOrderIsNotFound(): void
+    {
+        $this->pay();
+        self::assertResponseStatusCodeSame(200);
+        $this->provider->charges = [];
+        $before = $this->everythingAboutPayments();
+        $this->signInAs($this->fixtures->account('other@example.com'));
+
+        foreach ([self::KEY, self::OTHER_KEY] as $key) {
+            $this->pay($key, Fixtures::paymentBody('Bo Diaz'));
+
+            $this->assertError(404, 'not_found');
+        }
+        self::assertSame([], $this->provider->charges);
+        self::assertSame($before, $this->everythingAboutPayments());
     }
 
     public function testSigningInIsRequired(): void
@@ -451,6 +536,19 @@ final class PaymentApiTest extends DatabaseTestCase
             WHERE order_id = :order_id
                 AND status = :status;
             SQL, ['order_id' => $this->orderId, 'status' => $status]);
+    }
+
+    /**
+     * @return array<string, list<array<string, mixed>>> Table => its rows.
+     */
+    private function everythingAboutPayments(): array
+    {
+        $rows = [];
+        foreach (['orders', 'holds', 'distances', 'participants', 'registrations', 'payments', 'refunds', 'outbox_emails'] as $table) {
+            $rows[$table] = $this->db->fetchAllAssociative(sprintf('SELECT * FROM %s ORDER BY id', $this->db->quoteSingleIdentifier($table)));
+        }
+
+        return $rows;
     }
 
     /**

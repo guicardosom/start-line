@@ -163,7 +163,8 @@ Until the answer arrives, the runner sees “We’re confirming your payment”,
 
 | Other failure | What the system does |
 | --- | --- |
-| Database restarts | Each PHP worker fails one request with 500, then reconnects (D-18) |
+| Database restarts | Each PHP worker fails one request with 500, then reconnects (D-18). A payment request that the provider has already answered gets 202 instead |
+| The provider’s answer can’t be saved | Logs an error with the payment’s ID and answers 202. The payment stays `pending`, so it is settled like one without an answer |
 | Runner clicks Pay twice | The second request returns the first payment |
 | Runner closes the tab | The hold expires and the spot returns |
 | Email service is down | Emails wait in `outbox_emails`; registrations continue |
@@ -217,7 +218,7 @@ The body of `POST /orders/{id}/payments`:
 | Case | Answer |
 | --- | --- |
 | Registered, now or by an earlier request | 200 `{"status": "confirmed", "registrationId": 1}` |
-| Result not known yet | 202 `{"status": "pending"}` |
+| Result not known yet, or it couldn’t be saved | 202 `{"status": "pending"}` |
 | Declined, or a repeat of a key whose payment failed | 402 `payment_failed` |
 | Charged after the hold ended, and no spot was left | 409 `refunded` |
 | The hold has ended, and the order has no pending or paid payment | 409 `hold_not_active` |

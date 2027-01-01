@@ -33,6 +33,9 @@ final class CheckoutService
      * Safe to repeat: an order that already has a payment is answered from what is saved,
      * without calling the provider, except that a new key may retry a failed payment.
      *
+     * If the provider gives no answer, or its answer can't be saved, that is logged and the
+     * outcome is Pending (D-19).
+     *
      * Concurrency: Call outside a transaction. Of several requests for one order only one
      * gets Started, and only that one charges.
      *
@@ -144,10 +147,19 @@ final class CheckoutService
             return new PayResult(PayOutcome::Pending);
         }
 
-        return match ($this->finisher->finish($payment, $result)) {
-            FinishOutcome::Failed => new PayResult(PayOutcome::Failed),
-            FinishOutcome::Confirmed, FinishOutcome::Refunded => $this->paidResult($payment->orderId),
-        };
+        try {
+            return match ($this->finisher->finish($payment, $result)) {
+                FinishOutcome::Failed => new PayResult(PayOutcome::Failed),
+                FinishOutcome::Confirmed, FinishOutcome::Refunded => $this->paidResult($payment->orderId),
+            };
+        } catch (\Throwable $e) {
+            // The provider has already answered, so an error page could make a charged runner
+            // think that nothing happened. finish() has rolled back or committed by now, and
+            // what it saved is what a repeat will be told.
+            $this->logger->error('Could not save the result of a payment', ['payment_id' => $payment->id, 'request_id' => $payment->requestId, 'exception' => $e]);
+
+            return new PayResult(PayOutcome::Pending);
+        }
     }
 
     private function savedResult(Payment $payment): PayResult

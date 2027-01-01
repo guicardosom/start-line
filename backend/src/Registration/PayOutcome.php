@@ -8,7 +8,7 @@ namespace App\Registration;
 enum PayOutcome
 {
     case Confirmed;
-    // No result yet: the runner may or may not have been charged (D-19).
+    // No result yet, or it couldn't be saved: the runner may or may not have been charged (D-19).
     case Pending;
     // Not charged. A new request key can try again while the hold lasts (RUN-5).
     case Failed;
