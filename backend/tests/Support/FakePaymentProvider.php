@@ -36,6 +36,9 @@ final class FakePaymentProvider implements PaymentProvider
     /** Runs in the middle of charge(), as if something else happened during the call. */
     public ?\Closure $duringCharge = null;
 
+    /** Runs in every close() and refund() call, for example to let time pass. */
+    public ?\Closure $beforeAnswer = null;
+
     /** @var list<array{key: string, amountCents: int, token: string}> Every charge() call. */
     public array $charges = [];
 
@@ -66,6 +69,7 @@ final class FakePaymentProvider implements PaymentProvider
     public function close(#[\SensitiveParameter] string $requestKey): ProviderResult
     {
         $this->closes[] = $requestKey;
+        $this->runBeforeAnswer();
         $this->failIf($this->unreachable || \in_array($requestKey, $this->unreachableKeys, true));
 
         return $this->results[$requestKey] ??= ProviderResult::NeverCharged;
@@ -75,12 +79,20 @@ final class FakePaymentProvider implements PaymentProvider
     {
         $this->refunds[] = ['key' => $refundKey, 'chargeKey' => $chargeKey, 'amountCents' => $amountCents];
         $this->writeToFile($refundKey);
+        $this->runBeforeAnswer();
         $this->failIf($this->unreachable || \in_array($refundKey, $this->unreachableKeys, true));
         if (\in_array($chargeKey, $this->refusedChargeKeys, true)) {
             throw new RefundRefused('The fake provider was told to refuse.');
         }
         $this->killIfAsked();
         $this->failIf($this->losesAnswer);
+    }
+
+    private function runBeforeAnswer(): void
+    {
+        if (null !== $this->beforeAnswer) {
+            ($this->beforeAnswer)();
+        }
     }
 
     private function writeToFile(string $key): void

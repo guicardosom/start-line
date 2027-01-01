@@ -17,6 +17,8 @@ final class RefundService
 {
     // How long a refund is left alone after an attempt, so that no other worker sends it too.
     private const RETRY_EVERY = '+30 seconds';
+    // The same rule as in PaymentSettler.
+    private const MAX_UNANSWERED = 3;
 
     public function __construct(
         private readonly Connection $db,
@@ -73,11 +75,12 @@ final class RefundService
     }
 
     /**
-     * Sends every refund that is due to the provider, the longest waiting first.
+     * Sends every refund that is due when the call starts to the provider, the longest waiting
+     * first.
      *
-     * A refund that fails is logged, and is due again in 30 seconds. If the provider gives no
-     * answer, the call ends there, as PaymentSettler::settleDue() does. A refused refund doesn't
-     * end it: someone has to look into that one, and the others can still be sent.
+     * A refund that fails is logged, and is due again in 30 seconds. After 3 calls in a row
+     * without an answer the method returns, as PaymentSettler::settleDue() does. A refusal is an
+     * answer.
      *
      * Concurrency: Call outside a transaction. Safe to run in several workers: each claims
      * different refunds. If a worker dies after the provider refunded, the refund is sent again
@@ -94,9 +97,12 @@ final class RefundService
      */
     public function sendDue(?\Closure $shouldStop = null): int
     {
+        // Fixed for the whole call, so that it tries each refund once at most and always ends.
+        $dueBy = $this->clock->now();
         $sent = 0;
-        while (null === $shouldStop || !$shouldStop()) {
-            $refund = $this->claimDue();
+        $unanswered = 0;
+        while ($unanswered < self::MAX_UNANSWERED && (null === $shouldStop || !$shouldStop())) {
+            $refund = $this->claimDue($dueBy);
             if (null === $refund) {
                 break;
             }
@@ -105,8 +111,10 @@ final class RefundService
                 if ($this->requestIds->runAs($refund['request_id'], fn (): bool => $this->send($refund))) {
                     ++$sent;
                 }
+                // Also when sending failed in another way: the provider did answer.
+                $unanswered = 0;
             } catch (ProviderUnavailable) {
-                break; // send() has logged it.
+                ++$unanswered; // send() has logged it.
             }
         }
 
@@ -164,12 +172,10 @@ final class RefundService
      * the same way as PaymentStore::claimDue().
      *
      * @return array{id: int, payment_id: int, request_key: string, amount_cents: int, charge_key: string, request_id: string|null}|null
-     *         Null if none is due.
+     *         Null if none was due by then.
      */
-    private function claimDue(): ?array
+    private function claimDue(\DateTimeImmutable $dueBy): ?array
     {
-        $now = $this->clock->now();
-
         $refund = $this->db->fetchAssociative(
             <<<'SQL'
                 UPDATE refunds AS r
@@ -181,7 +187,7 @@ final class RefundService
                             id
                         FROM refunds
                         WHERE status = 'pending'
-                            AND next_attempt_at <= :now
+                            AND next_attempt_at <= :due_by
                         ORDER BY next_attempt_at, id
                         LIMIT 1
                         FOR UPDATE SKIP LOCKED
@@ -189,8 +195,8 @@ final class RefundService
                 RETURNING r.id, r.payment_id, r.request_key, r.amount_cents, p.request_key AS charge_key, p.request_id;
                 SQL,
             [
-                'now' => $this->timestamp($now),
-                'next' => $this->timestamp($now->modify(self::RETRY_EVERY)),
+                'due_by' => $this->timestamp($dueBy),
+                'next' => $this->timestamp($this->clock->now()->modify(self::RETRY_EVERY)),
             ],
         );
 

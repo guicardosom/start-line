@@ -160,7 +160,7 @@ final class RefundServiceTest extends DatabaseTestCase
 
         self::assertSame(0, $this->refunds->sendDue());
 
-        self::assertCount(1, $this->provider->refunds);
+        self::assertCount(3, $this->provider->refunds);
     }
 
     public function testOneThatAlwaysFailsDoesNotBlockTheRest(): void
@@ -171,11 +171,48 @@ final class RefundServiceTest extends DatabaseTestCase
         }
         $this->provider->unreachableKeys = [$this->refundKeys()[0]];
 
-        self::assertSame(0, $this->refunds->sendDue());
+        self::assertSame(2, $this->refunds->sendDue());
+        self::assertSame(['charge-1', 'charge-2', 'charge-3'], array_column($this->provider->refunds, 'chargeKey'));
+
         $this->clock->sleep(30);
+        self::assertSame(0, $this->refunds->sendDue());
+        self::assertSame('charge-1', $this->provider->refunds[3]['chargeKey']);
+    }
+
+    /**
+     * Six calls get no answer, but never three in a row: charge-3 is refunded, and charge-6 is
+     * refused, which is an answer too.
+     */
+    public function testUnansweredCallsThatAreNotInARowDoNotEndTheRound(): void
+    {
+        for ($i = 1; $i <= 9; ++$i) {
+            $this->pendingRefund('charge-'.$i);
+            $this->clock->sleep(1);
+        }
+        $keys = $this->refundKeys();
+        $this->provider->unreachableKeys = [$keys[0], $keys[1], $keys[3], $keys[4], $keys[6], $keys[7]];
+        $this->provider->refusedChargeKeys = ['charge-6'];
+
         self::assertSame(2, $this->refunds->sendDue());
 
-        self::assertSame(['charge-1', 'charge-2', 'charge-3', 'charge-1'], array_column($this->provider->refunds, 'chargeKey'));
+        self::assertCount(9, $this->provider->refunds);
+    }
+
+    /**
+     * Every call takes 31 seconds, so the first refund is due again before the round ends.
+     */
+    public function testARoundTriesEachRefundOnceHoweverLongItTakes(): void
+    {
+        foreach (['charge-1', 'charge-2', 'charge-3'] as $chargeKey) {
+            $this->pendingRefund($chargeKey);
+            $this->clock->sleep(1);
+        }
+        $this->provider->unreachableKeys = [$this->refundKeys()[0]];
+        $this->provider->beforeAnswer = fn () => $this->clock->sleep(31);
+
+        self::assertSame(2, $this->refunds->sendDue());
+
+        self::assertSame(['charge-1', 'charge-2', 'charge-3'], array_column($this->provider->refunds, 'chargeKey'));
     }
 
     public function testRefusedRefundsDoNotEndTheRound(): void

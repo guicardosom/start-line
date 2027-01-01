@@ -142,8 +142,8 @@ The job that sends emails isn’t built yet, so they wait in `outbox_emails`. Bo
 
 - A round expires every hold that was overdue when it started, except the ones kept for a pending payment, oldest first, each in its own transaction. It reads them 500 at a time, carrying on after the last one read, so one that fails is logged, tried again next round, and never holds back the others. Holds that fall due during the round wait for the next one, so a round always ends. A large backlog delays the counter check until it is cleared.
 - If a connection is lost while a hold is being expired, that hold is logged and the round carries on if the database can be reached again. If it can't, the round ends there, logging that hold and the failed job, not every hold left.
-- Settling payments and sending refunds work the same way. The worker claims the one that has been due the longest by moving its next try 30 seconds ahead, commits that, and only then calls the provider. So no transaction is open during the call, two workers never take the same one, and if a worker dies, its item is simply due again. It carries on until nothing is due.
-- If the provider gives no answer, the round ends after that one call, because every other item would also wait for up to 5 seconds. The failed item is now behind the others, so one that never gets an answer doesn't block them. Any other error is logged, and the round carries on with the next item.
+- Settling payments and sending refunds work the same way. The worker claims the one that has been due the longest by moving its next try 30 seconds ahead, commits that, and only then calls the provider. So no transaction is open during the call, two workers never take the same one, and if a worker dies, its item is simply due again. A round only claims items that were due when it started. So it tries each one once at most, and always ends, however slow the provider is.
+- After 3 calls in a row without an answer, the round ends: the provider is probably down, and every other item would also wait for up to 5 seconds. Any answer starts the count again, so a few bad items don't end a round, and when one does end, the items it didn't reach come first in the next. Any other error is logged, and the round carries on with the next item.
 - A refund is marked `sent` only after the provider has answered. After a crash in between, it is sent again with the same request key, and the provider doesn't refund twice.
 - A refund that the provider refuses, because it knows no such charge (404) or has already refunded it with another key (409), is an answer about that refund only. It is logged as an error, stays `pending` and is tried again 30 seconds later, and the round carries on. Someone has to look into it: it shows in the log and as a growing age in the waiting work.
 - The check reads both numbers in one repeatable-read transaction, so holds taken during a rush don't look like differences. `app:counter:check` runs it by hand and exits with 1 if there is a difference.
@@ -162,7 +162,7 @@ The hardest failure is a crash after the provider charges the card but before th
 | Charged, hold expired | Takes a new spot if one is left, otherwise refunds in full and deletes the `pending` registration |
 | Declined | Marks the payment `failed` and deletes the `pending` registration; the runner can retry within the hold’s 10 minutes |
 | Closed without a charge | The same as declined |
-| No answer | Leaves the payment `pending` and asks again later; no answer is never treated as a failure |
+| No answer | Leaves the payment `pending` and asks again 30 seconds later or more; no answer is never treated as a failure |
 
 Until the answer arrives, the runner sees “We’re confirming your payment”, never “payment failed”. Only the worker checks: opening the order page calls no provider, because a page that polls would tie up PHP workers on outside calls. A lost answer usually takes 30 to 60 seconds to settle.
 

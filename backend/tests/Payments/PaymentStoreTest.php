@@ -113,15 +113,15 @@ final class PaymentStoreTest extends DatabaseTestCase
     {
         $payment = $this->start();
         $this->clock->sleep(29);
-        self::assertNull($this->payments->claimDue());
+        self::assertNull($this->payments->claimDue($this->clock->now()));
 
         $this->clock->sleep(1);
-        self::assertEquals($payment, $this->payments->claimDue());
-        self::assertNull($this->payments->claimDue());
+        self::assertEquals($payment, $this->payments->claimDue($this->clock->now()));
+        self::assertNull($this->payments->claimDue($this->clock->now()));
 
         // Nobody finished it, so it is due again.
         $this->clock->sleep(30);
-        self::assertEquals($payment, $this->payments->claimDue());
+        self::assertEquals($payment, $this->payments->claimDue($this->clock->now()));
     }
 
     public function testClaimsTheLongestWaitingFirstAndOnlyPendingOnes(): void
@@ -132,13 +132,25 @@ final class PaymentStoreTest extends DatabaseTestCase
         $second = $this->start('key-2');
         $this->clock->sleep(60);
 
-        self::assertSame($first->id, $this->payments->claimDue()->id);
-        self::assertSame($second->id, $this->payments->claimDue()->id);
+        self::assertSame($first->id, $this->payments->claimDue($this->clock->now())->id);
+        self::assertSame($second->id, $this->payments->claimDue($this->clock->now())->id);
 
         $this->payments->markPaid($first->id);
         $this->payments->markFailed($second->id);
         $this->clock->sleep(60);
-        self::assertNull($this->payments->claimDue());
+        self::assertNull($this->payments->claimDue($this->clock->now()));
+    }
+
+    public function testClaimsNothingThatFellDueAfterTheGivenTime(): void
+    {
+        $payment = $this->start();
+        $dueAt = $this->clock->now()->modify('+30 seconds');
+        $this->clock->sleep(60);
+
+        self::assertNull($this->payments->claimDue($dueAt->modify('-1 second')));
+        self::assertSame($payment->id, $this->payments->claimDue($dueAt)->id);
+        // The next try counts from now, not from the given time.
+        self::assertSame($this->clock->now()->getTimestamp() + 30, $this->timestamp('next_check_at', $payment));
     }
 
     public function testASecondWorkerClaimsAnotherPaymentWithoutWaiting(): void
@@ -154,15 +166,15 @@ final class PaymentStoreTest extends DatabaseTestCase
         $other = DriverManager::getConnection($this->db->getParams());
         $other->beginTransaction();
         try {
-            self::assertSame($first->id, (new PaymentStore($other, $this->clock, $this->requestIds))->claimDue()->id);
+            self::assertSame($first->id, (new PaymentStore($other, $this->clock, $this->requestIds))->claimDue($this->clock->now())->id);
 
             // Without SKIP LOCKED the claim would wait for that lock for ever, because
             // only this process can release it. The timeout turns that into a failure.
             $this->db->executeStatement("SET lock_timeout = '2s'");
             try {
-                self::assertSame($second->id, $this->payments->claimDue()->id);
+                self::assertSame($second->id, $this->payments->claimDue($this->clock->now())->id);
                 // The only other due payment is locked, so there is nothing to take.
-                self::assertNull($this->payments->claimDue());
+                self::assertNull($this->payments->claimDue($this->clock->now()));
             } finally {
                 $this->db->executeStatement('RESET lock_timeout');
             }

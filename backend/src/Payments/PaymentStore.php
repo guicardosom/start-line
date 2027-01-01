@@ -131,12 +131,13 @@ final class PaymentStore
      *
      * @see \App\Tests\Payments\PaymentStoreTest::testASecondWorkerClaimsAnotherPaymentWithoutWaiting()
      *
-     * @return Payment|null Null if none is due.
+     * @param \DateTimeImmutable $dueBy Claims only what was due by then. Pass the time a round
+     *                                  started, and the round tries each payment once at most.
+     *
+     * @return Payment|null Null if none was due.
      */
-    public function claimDue(): ?Payment
+    public function claimDue(\DateTimeImmutable $dueBy): ?Payment
     {
-        $now = $this->clock->now();
-
         return $this->payment($this->db->fetchAssociative(
             <<<'SQL'
                 UPDATE payments
@@ -146,7 +147,7 @@ final class PaymentStore
                         id
                     FROM payments
                     WHERE status = 'pending'
-                        AND next_check_at <= :now
+                        AND next_check_at <= :due_by
                     ORDER BY next_check_at, id
                     LIMIT 1
                     FOR UPDATE SKIP LOCKED
@@ -154,8 +155,8 @@ final class PaymentStore
                 RETURNING id, order_id, request_key, amount_cents, status, request_id;
                 SQL,
             [
-                'now' => $this->timestamp($now),
-                'next' => $this->timestamp($now->modify(self::CHECK_EVERY)),
+                'due_by' => $this->timestamp($dueBy),
+                'next' => $this->timestamp($this->clock->now()->modify(self::CHECK_EVERY)),
             ],
         ));
     }

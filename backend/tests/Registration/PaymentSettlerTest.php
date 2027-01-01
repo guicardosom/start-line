@@ -96,14 +96,62 @@ final class PaymentSettlerTest extends DatabaseTestCase
         $this->pendingPayments(3);
         $this->provider->unreachableKeys = ['key-1'];
 
-        self::assertSame(0, $this->settler->settleDue());
-        self::assertSame(['key-1'], $this->provider->closes);
-
-        $this->clock->sleep(30);
         self::assertSame(2, $this->settler->settleDue());
 
-        self::assertSame(['key-1', 'key-2', 'key-3', 'key-1'], $this->provider->closes);
+        self::assertSame(['key-1', 'key-2', 'key-3'], $this->provider->closes);
         self::assertSame(['key-1' => 'pending', 'key-2' => 'failed', 'key-3' => 'failed'], $this->payments());
+
+        $this->clock->sleep(30);
+        self::assertSame(0, $this->settler->settleDue());
+        self::assertSame(['key-1', 'key-2', 'key-3', 'key-1'], $this->provider->closes);
+    }
+
+    public function testThreeThatAlwaysFailDelayTheRestByOneRound(): void
+    {
+        $this->pendingPayments(4);
+        $this->provider->unreachableKeys = ['key-1', 'key-2', 'key-3'];
+
+        self::assertSame(0, $this->settler->settleDue());
+        self::assertSame(['key-1', 'key-2', 'key-3'], $this->provider->closes);
+
+        $this->clock->sleep(30);
+        self::assertSame(1, $this->settler->settleDue());
+
+        self::assertSame('key-4', $this->provider->closes[3]);
+    }
+
+    /**
+     * Six calls get no answer, but never three in a row: key-3 is settled, and for key-6 the
+     * provider does answer, although that can't be saved.
+     */
+    public function testUnansweredCallsThatAreNotInARowDoNotEndTheRound(): void
+    {
+        $this->pendingPayments(9);
+        $this->provider->unreachableKeys = ['key-1', 'key-2', 'key-4', 'key-5', 'key-7', 'key-8'];
+        $this->makeUnfinishable('key-6');
+
+        self::assertSame(2, $this->settler->settleDue());
+
+        self::assertCount(9, $this->provider->closes);
+        self::assertSame(['key-3', 'key-9'], array_keys($this->payments(), 'failed', true));
+    }
+
+    /**
+     * Every call takes 31 seconds, so what was tried first is due again before the round ends.
+     */
+    public function testARoundTriesEachPaymentOnceHoweverLongItTakes(): void
+    {
+        $this->pendingPayments(3);
+        $this->makeUnfinishable('key-1');
+        $this->payWithoutAnswer($this->hold(4), 'key-4', 'Runner 4');
+        $this->provider->beforeAnswer = fn () => $this->clock->sleep(31);
+
+        // Without a limit, a round that never ends would hang this test.
+        $settled = $this->settler->settleDue(fn (): bool => \count($this->provider->closes) >= 20);
+
+        self::assertSame(2, $settled);
+        // key-4 fell due during the round, so it waits for the next one.
+        self::assertSame(['key-1', 'key-2', 'key-3'], $this->provider->closes);
     }
 
     /**
@@ -113,16 +161,7 @@ final class PaymentSettlerTest extends DatabaseTestCase
     public function testOneThatCannotBeFinishedIsLoggedAndSkipped(): void
     {
         $this->pendingPayments(2);
-        $this->provider->results['key-1'] = ProviderResult::Charged;
-        $this->db->executeStatement(<<<'SQL'
-            DELETE FROM registrations
-            WHERE order_id = (
-                SELECT
-                    order_id
-                FROM payments
-                WHERE request_key = 'key-1'
-            );
-            SQL);
+        $this->makeUnfinishable('key-1');
 
         self::assertSame(1, $this->settler->settleDue());
 
@@ -140,8 +179,11 @@ final class PaymentSettlerTest extends DatabaseTestCase
 
         self::assertSame(0, $this->settler->settleDue());
 
-        self::assertCount(1, $this->provider->closes);
-        self::assertSame('Warning', $this->logged('No answer about a pending payment')->level->name);
+        self::assertCount(3, $this->provider->closes);
+        self::assertSame(['Warning', 'Warning', 'Warning'], array_map(
+            fn (LogRecord $record): string => $record->level->name,
+            $this->allLogged('No answer about a pending payment'),
+        ));
 
         $this->provider->unreachable = false;
         $this->clock->sleep(30);
@@ -294,6 +336,23 @@ final class PaymentSettlerTest extends DatabaseTestCase
         $this->clock->sleep(30);
     }
 
+    /**
+     * The runner was charged, but there is no registration left to confirm, so finish() throws.
+     */
+    private function makeUnfinishable(string $requestKey): void
+    {
+        $this->provider->results[$requestKey] = ProviderResult::Charged;
+        $this->db->executeStatement(<<<'SQL'
+            DELETE FROM registrations
+            WHERE order_id = (
+                SELECT
+                    order_id
+                FROM payments
+                WHERE request_key = :request_key
+            );
+            SQL, ['request_key' => $requestKey]);
+    }
+
     private function accountOf(HoldView $hold): int
     {
         return $this->db->fetchOne(<<<'SQL'
@@ -331,12 +390,20 @@ final class PaymentSettlerTest extends DatabaseTestCase
      */
     private function logged(string $message): LogRecord
     {
-        $records = array_filter(
-            static::getContainer()->get('monolog.handler.test')->getRecords(),
-            fn (LogRecord $record): bool => $message === $record->message,
-        );
+        $records = $this->allLogged($message);
         self::assertCount(1, $records, $message);
 
-        return array_first($records);
+        return $records[0];
+    }
+
+    /**
+     * @return list<LogRecord>
+     */
+    private function allLogged(string $message): array
+    {
+        return array_values(array_filter(
+            static::getContainer()->get('monolog.handler.test')->getRecords(),
+            fn (LogRecord $record): bool => $message === $record->message,
+        ));
     }
 }

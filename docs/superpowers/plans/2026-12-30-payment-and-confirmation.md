@@ -480,11 +480,13 @@ If two orders use one new key at the same moment, `PaymentStore::start` returns 
 | `testChargedPaymentIsConfirmed` | a payment left `pending` after a lost answer ends registered |
 | `testNeverChargedPaymentFailsAndCanBeRetried` | `failed`, pending registration gone; a new key then succeeds |
 | `testPaymentNotYetDueIsLeftAlone` | under 30 seconds old: no provider call |
-| `testOneThatAlwaysFailsDoesNotBlockTheRest` | the oldest always throws; the next one is settled in a later round |
-| `testRoundEndsWhenTheProviderIsDown` | 10 due, provider unavailable: one call, not ten |
+| `testOneThatAlwaysFailsDoesNotBlockTheRest` | the oldest never gets an answer; the others are settled in the same round |
+| `testRoundEndsWhenTheProviderIsDown` | 10 due, provider unavailable: three calls, not ten |
+| `testUnansweredCallsThatAreNotInARowDoNotEndTheRound` | several bad ones ahead of good ones, never three in a row: every one is tried |
+| `testARoundTriesEachPaymentOnceHoweverLongItTakes` | the clock moves past 30 seconds during the round: nothing is tried twice |
 | `testCrashBetweenChargeAndRecord` | the fake charges, then the process dies before `finish`: settled as confirmed, one charge |
 
-- [ ] **Step 3: Implement `settleDue`:** claim one, call `close`, call `finish`, repeat until nothing is due. End the round at the first `ProviderUnavailable`: the claim already moved that payment back 30 seconds, so the next round starts with another. Log and skip any other exception.
+- [ ] **Step 3: Implement `settleDue`:** claim one, call `close`, call `finish`, repeat until nothing is left that was due when the round started (`claimDue` takes that time). End the round after 3 `ProviderUnavailable` in a row; any answer from the provider starts the count again. The claims already moved those payments back 30 seconds, so the next round starts with others. Log and skip any other exception.
 
 - [ ] **Step 4: Write the failing refund tests, then implement `sendDue`** the same way, with a claim on `refunds.next_attempt_at`
   - `testRefundIsSentOnce`; `testCrashAfterRefundingRepeatsWithTheSameKey` (the stand-in refunds once)
