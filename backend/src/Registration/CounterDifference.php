@@ -3,7 +3,8 @@
 namespace App\Registration;
 
 /**
- * A distance whose spots_taken ($counter) differs from its active holds ($actual).
+ * A distance whose spots_taken ($counter) differs from its active holds plus
+ * confirmed registrations ($actual).
  */
 final class CounterDifference
 {

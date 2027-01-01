@@ -122,7 +122,7 @@ final class WorkerCommand
     private function checkCounter(): void
     {
         foreach ($this->counterCheck->differences() as $difference) {
-            $this->logger->error('Counter differs from the holds', [
+            $this->logger->error('Counter differs from the holds and registrations', [
                 'distance_id' => $difference->distanceId,
                 'counter' => $difference->counter,
                 'actual' => $difference->actual,

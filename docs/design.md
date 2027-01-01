@@ -111,7 +111,7 @@ WHERE id = :id AND spots_taken < capacity;
 -- 1 row changed: spot taken. 0 rows: sold out.
 ```
 
-It runs last in step 1 because every runner competes for that row, so it should stay locked for as short a time as possible.
+It runs last in step 1 because every runner competes for that row, so it should stay locked for as short a time as possible. A late payment is the exception: whether it gets a spot decides everything else, so it asks first.
 
 **Releasing** (RUN-9, D-16) is one transaction: mark the hold `released` if it is the runner’s own, still `active` and not overdue, mark the order `released`, then subtract 1 from `spots_taken`. An overdue hold counts as expired even if the worker hasn’t reached it: the release is refused and the hold is expired there and then. A hold with a pending payment can’t be released, because the charge may still succeed. This is checked after the hold’s `UPDATE`, in the same transaction: the `UPDATE` waits for a payment that is being started, so the check then sees it.
 
@@ -119,7 +119,7 @@ It runs last in step 1 because every runner competes for that row, so it should 
 
 **Releasing and expiring can’t both win** either, for the same reason as below.
 
-**Finishing and expiring can’t both win.** Each updates the hold only where its status is still `active`, so the second one changes nothing. If expiry won, the late payment rule applies: take a new spot if one is left, otherwise refund in full (SYS-4).
+**Finishing and expiring can’t both win.** Each updates the hold only where its status is still `active`, so the second one changes nothing. Finishing locks the hold before anything else, so it knows which of the two happened. If expiry won, the late payment rule applies: take a new spot if one is left, otherwise refund in full (SYS-4).
 
 **Cancelling** is one transaction: mark the registration `cancelled`, create a `pending` refund, queue the email and subtract 1 from `spots_taken`. The worker then sends the refund.
 
@@ -137,11 +137,12 @@ A worker is the same Symfony code started with a different command, in its own c
 
 Every job is safe to repeat, except that a crash at the wrong moment can send an email twice. That is better than never sending it.
 
-So far only `app:worker` is built; `app:worker:external` and confirmed registrations in the check come with payments.
+So far only `app:worker` is built; `app:worker:external` comes with the jobs that settle payments.
 
 - A round expires every hold that was overdue when it started, except the ones kept for a pending payment, oldest first, each in its own transaction. It reads them 500 at a time, carrying on after the last one read, so one that fails is logged, tried again next round, and never holds back the others. Holds that fall due during the round wait for the next one, so a round always ends. A large backlog delays the counter check until it is cleared.
 - If a connection is lost while a hold is being expired, that hold is logged and the round carries on if the database can be reached again. If it can't, the round ends there, logging that hold and the failed job, not every hold left.
 - The check reads both numbers in one repeatable-read transaction, so holds taken during a rush don't look like differences. `app:counter:check` runs it by hand and exits with 1 if there is a difference.
+- `app:payments:check` is run by hand, in the same kind of transaction. It exits with 1 if a `paid` payment has neither a confirmed registration nor a refund, or if a `pending` payment and a `pending` registration don't come together.
 - A job that fails is logged and runs again at its next turn. The database connection is closed after each job, so a database restart between rounds costs no failed job. A connection lost while the expiry job reads its holds, or during the counter check, fails that job, as does a database that stays unreachable; the next job connects afresh.
 - On SIGTERM it finishes the hold or job it is on and exits. The PHP image's default stop signal is SIGQUIT, so `compose.yaml` sets SIGTERM for the worker.
 - Unlike the web app, it sees code changes only when restarted; `make up` restarts it.

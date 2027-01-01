@@ -159,6 +159,43 @@ final class PaymentStore
         ));
     }
 
+    /**
+     * @return array<int, int> Order ID => payment ID. An order has at most one
+     *                         (uq_payments_order_id).
+     */
+    public function pending(): array
+    {
+        return $this->db->fetchAllKeyValue(<<<'SQL'
+            SELECT
+                order_id,
+                id
+            FROM payments
+            WHERE status = 'pending'
+            ORDER BY id;
+            SQL);
+    }
+
+    /**
+     * Payments whose money we keep. A refund counts as soon as it is saved, sent or not.
+     *
+     * @return array<int, int> Order ID => payment ID. An order has at most one
+     *                         (uq_payments_order_id).
+     */
+    public function paidWithoutRefund(): array
+    {
+        return $this->db->fetchAllKeyValue(<<<'SQL'
+            SELECT
+                p.order_id,
+                p.id
+            FROM payments AS p
+            LEFT JOIN refunds AS r
+                ON r.payment_id = p.id
+            WHERE p.status = 'paid'
+                AND r.id IS NULL
+            ORDER BY p.id;
+            SQL);
+    }
+
     private function finish(int $id, PaymentStatus $status): bool
     {
         // Checking the status in the UPDATE itself means only one caller can win.
