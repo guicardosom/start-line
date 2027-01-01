@@ -13,6 +13,7 @@ use App\Payments\ProviderResult;
 use App\Payments\RefundService;
 use Doctrine\DBAL\Connection;
 use Psr\Clock\ClockInterface;
+use Psr\Log\LoggerInterface;
 
 /**
  * Turns the provider's answer about a payment into a registration, a refund or a failed
@@ -30,6 +31,7 @@ final class RegistrationFinisher
         private readonly AccountRepository $accounts,
         private readonly Outbox $outbox,
         private readonly ClockInterface $clock,
+        private readonly LoggerInterface $logger,
     ) {
     }
 
@@ -40,6 +42,10 @@ final class RegistrationFinisher
      * A charged payment gets the spot of its hold. If the hold has ended, it gets a new spot,
      * or a full refund when the race is sold out. After a failed payment the participant can
      * be registered again, and the hold is expired if its 10 minutes are over (D-24, D-25).
+     *
+     * Two problems are logged as errors and don't change the outcome: a charge for a payment that
+     * already failed, which is not refunded automatically, and a hold that could not be expired,
+     * which app:worker tries again in its next round.
      *
      * Concurrency: Call outside a transaction, after the provider has answered. Safe to repeat:
      * only the first call changes anything, and the others return its outcome, whatever result
@@ -61,7 +67,14 @@ final class RegistrationFinisher
 
             $isFirst = $charged ? $this->payments->markPaid($payment->id) : $this->payments->markFailed($payment->id);
             if (!$isFirst) {
-                return $this->firstOutcome($payment);
+                $outcome = $this->firstOutcome($payment);
+                // The provider must never charge a key it declined or closed (D-19). If it did,
+                // someone has to look into it, because the runner paid for nothing.
+                if ($charged && FinishOutcome::Failed === $outcome) {
+                    $this->logger->error('Charged for a payment marked failed', ['payment_id' => $payment->id, 'request_id' => $payment->requestId]);
+                }
+
+                return $outcome;
             }
 
             if ($charged) {
@@ -81,7 +94,12 @@ final class RegistrationFinisher
         if (FinishOutcome::Failed === $outcome) {
             // The hold may have been kept only for this payment. This does nothing if it
             // still has time left.
-            $this->expirer->expire($hold['id']);
+            try {
+                $this->expirer->expire($hold['id']);
+            } catch (\Throwable $e) {
+                // The result is already saved, so the caller must still hear it.
+                $this->logger->error('Could not expire a hold', ['hold_id' => $hold['id'], 'exception' => $e]);
+            }
         }
 
         return $outcome;

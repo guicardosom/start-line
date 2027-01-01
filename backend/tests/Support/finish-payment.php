@@ -40,6 +40,7 @@ $finisher = new RegistrationFinisher(
     new AccountRepository($db),
     new Outbox($db, $clock, $requestIds),
     $clock,
+    new NullLogger(),
 );
 
 echo $finisher->finish($payments->findByRequestKey($argv[1]), ProviderResult::Charged)->name;

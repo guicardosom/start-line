@@ -25,6 +25,8 @@ use App\Shared\RequestIdSubscriber;
 use App\Tests\Support\DatabaseTestCase;
 use App\Tests\Support\Fixtures;
 use Doctrine\DBAL\Connection;
+use Monolog\Handler\TestHandler;
+use Monolog\Logger;
 use PHPUnit\Framework\Attributes\TestWith;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
@@ -43,6 +45,7 @@ final class RegistrationFinisherTest extends DatabaseTestCase
     private HoldService $holds;
     private CheckoutService $checkout;
     private RegistrationFinisher $finisher;
+    private TestHandler $log;
     private int $eventId;
     private int $distanceId;
 
@@ -57,6 +60,7 @@ final class RegistrationFinisherTest extends DatabaseTestCase
         $this->expirer = new HoldExpirer($this->db, $spots, $this->clock, new NullLogger());
         $this->holds = new HoldService($this->db, new EventCatalog($this->db), $spots, $this->expirer, $this->payments, $this->clock);
         $this->checkout = new CheckoutService($this->db, $this->payments, $this->expirer, $this->clock);
+        $this->log = new TestHandler();
         $this->finisher = $this->finisherOn($this->db);
 
         $this->eventId = $this->fixtures->event([
@@ -235,6 +239,50 @@ final class RegistrationFinisherTest extends DatabaseTestCase
         self::assertSame(FinishOutcome::Failed, $this->finisher->finish($first, ProviderResult::Declined));
     }
 
+    /**
+     * The provider promises this can't happen (D-19). If it does, someone has to return the money.
+     */
+    public function testAChargeForAFailedPaymentIsLogged(): void
+    {
+        [$hold, $payment] = $this->pay();
+        $this->finisher->finish($payment, ProviderResult::NeverCharged);
+        self::assertSame([], $this->log->getRecords());
+
+        self::assertSame(FinishOutcome::Failed, $this->finisher->finish($payment, ProviderResult::Charged));
+
+        $this->assertState($hold, $payment, ['failed', 'active', 'open', null]);
+        self::assertSame(1, $this->spotsTaken());
+        self::assertSame([0, 0], [$this->rowCount('refunds'), $this->rowCount('outbox_emails')]);
+        self::assertCount(1, $this->log->getRecords());
+        $record = $this->log->getRecords()[0];
+        self::assertSame(['Error', 'Charged for a payment marked failed'], [$record->level->name, $record->message]);
+        self::assertSame(['payment_id' => $payment->id, 'request_id' => $payment->requestId], $record->context);
+        self::assertStringNotContainsString($payment->requestKey, json_encode($record->toArray()));
+    }
+
+    public function testAFailingExpiryDoesNotHideTheOutcome(): void
+    {
+        [$hold, $payment] = $this->pay();
+        $this->clock->sleep(600 + 60);
+        // With no spot to release, expiring the hold throws.
+        $this->setSpotsTaken(0);
+
+        self::assertSame(FinishOutcome::Failed, $this->finisher->finish($payment, ProviderResult::Declined));
+
+        $this->assertState($hold, $payment, ['failed', 'active', 'open', null]);
+        self::assertCount(1, $this->log->getRecords());
+        $record = $this->log->getRecords()[0];
+        self::assertSame(['Error', 'Could not expire a hold'], [$record->level->name, $record->message]);
+        self::assertSame($hold->holdId, $record->context['hold_id']);
+        self::assertInstanceOf(\LogicException::class, $record->context['exception']);
+
+        // What the worker does in its next round.
+        $this->setSpotsTaken(1);
+        self::assertSame(1, $this->expirer->expireOverdue());
+        $this->assertState($hold, $payment, ['failed', 'expired', 'expired', null]);
+        self::assertSame(0, $this->spotsTaken());
+    }
+
     #[TestWith([false])]
     #[TestWith([true])]
     public function testAFailureRollsEverythingBack(bool $late): void
@@ -388,6 +436,7 @@ final class RegistrationFinisherTest extends DatabaseTestCase
             new AccountRepository($db),
             new Outbox($db, $this->clock, $requestIds),
             $this->clock,
+            new Logger('test', [$this->log]),
         );
     }
 
@@ -509,6 +558,15 @@ final class RegistrationFinisherTest extends DatabaseTestCase
         foreach (['City Run', '10K', '2027-06-12', 'Ana Lima', '45.05 CAD'] as $detail) {
             self::assertStringContainsString($detail, $emails[0]['body']);
         }
+    }
+
+    private function setSpotsTaken(int $spotsTaken): void
+    {
+        $this->db->executeStatement(<<<'SQL'
+            UPDATE distances
+            SET spots_taken = :spots_taken
+            WHERE id = :id;
+            SQL, ['spots_taken' => $spotsTaken, 'id' => $this->distanceId]);
     }
 
     private function spotsTaken(?int $distanceId = null): int
