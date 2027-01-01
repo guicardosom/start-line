@@ -56,8 +56,16 @@ services:
             - '%env(DATABASE_URL)%'
             - '%app.session_options%'
 
+    # The running app always calls the stand-in over HTTP (D-23).
+    App\Payments\PaymentProvider: '@App\Payments\HttpPaymentProvider'
+
 when@test:
     services:
+        # Tests decide what the provider answers. "public" lets them fetch it.
+        App\Payments\PaymentProvider:
+            class: App\Tests\Support\FakePaymentProvider
+            public: true
+
         # DATABASE_URL names the development database; the "_test" suffix is only
         # added to Doctrine's connection. So tests hand the handler that one.
         app.test_session_pdo:

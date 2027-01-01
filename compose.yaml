@@ -48,6 +48,32 @@ services:
       db:
         condition: service_healthy
 
+  # The payment stand-in (D-23), a separate program with its own data, so killing the app
+  # doesn't touch its charges. Nothing depends on it: the app has to run while it is down.
+  payments:
+    image: start-line-app
+    pull_policy: never # built by the "app" service
+    # PHP's built-in web server, with one script that answers every request. The two "-d"
+    # settings keep request keys and tokens out of error output: a stack trace would
+    # otherwise list the arguments of each call.
+    command: ["php", "-d", "display_errors=0", "-d", "zend.exception_ignore_args=1", "-S", "0.0.0.0:8080", "/stand-in/index.php"]
+    environment:
+      # The built-in server answers one request at a time unless told to start more processes.
+      PHP_CLI_SERVER_WORKERS: "20"
+    # As for the worker: stop on SIGTERM, with a tiny parent process as process 1.
+    stop_signal: SIGTERM
+    init: true
+    restart: unless-stopped
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    # No published port: only containers reach it. Its SQLite file is in no volume.
+    volumes:
+      - ./stand-ins/payments:/stand-in:ro
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(false === file_get_contents('http://127.0.0.1:8080/totals') ? 1 : 0);"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
   db:
     image: postgres:18
     command:
