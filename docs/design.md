@@ -76,6 +76,7 @@ These hold even if the application code has a bug.
 | One registration per participant | Unique constraint on `registrations` | SYS-2 |
 | One pending or confirmed registration per person (name and birth date) per distance | Unique index on distance, normalized name and birth date, those rows only (D-21) | SYS-2 |
 | A registration’s name and birth date are its participant’s | Foreign key from `registrations` to `participants` | SYS-2 |
+| A registration belongs to the same order as its participant | Foreign key from `registrations` (participant, order) to `participants` | SYS-2 |
 | A request key is used once | Unique constraints on `payments` and `refunds` | NFR-2 |
 | One pending or paid payment per order | Unique index on `payments`, those rows only | NFR-2 |
 | One refund per payment | Unique index on `refunds` | NFR-3 |

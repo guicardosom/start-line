@@ -23,8 +23,8 @@ final class Version20261230000000 extends AbstractMigration
             SQL);
 
         // One participant per order (D-10). Group checkout would drop uq_participants_order_id.
-        // uq_participants_identity looks redundant next to the primary key, but it is
-        // what fk_registrations_participant_identity points at.
+        // uq_participants_identity and uq_participants_id_order_id look redundant next to
+        // the primary key, but the foreign keys of registrations point at them.
         $this->addSql(<<<'SQL'
             CREATE TABLE participants (
                 id BIGINT GENERATED ALWAYS AS IDENTITY,
@@ -38,6 +38,7 @@ final class Version20261230000000 extends AbstractMigration
                 CONSTRAINT pk_participants PRIMARY KEY (id),
                 CONSTRAINT uq_participants_order_id UNIQUE (order_id),
                 CONSTRAINT uq_participants_identity UNIQUE (id, normalized_name, birth_date),
+                CONSTRAINT uq_participants_id_order_id UNIQUE (id, order_id),
                 CONSTRAINT fk_participants_order_id FOREIGN KEY (order_id) REFERENCES orders (id)
             )
             SQL);
@@ -62,6 +63,9 @@ final class Version20261230000000 extends AbstractMigration
                 CONSTRAINT fk_registrations_participant_identity
                     FOREIGN KEY (participant_id, normalized_name, birth_date)
                     REFERENCES participants (id, normalized_name, birth_date),
+                CONSTRAINT fk_registrations_participant_id_order_id
+                    FOREIGN KEY (participant_id, order_id)
+                    REFERENCES participants (id, order_id),
                 CONSTRAINT fk_registrations_distance_id FOREIGN KEY (distance_id) REFERENCES distances (id)
             )
             SQL);

@@ -201,6 +201,25 @@ final class SchemaRulesTest extends DatabaseTestCase
         $this->insertRegistration($accountId, $distanceId, 'pending', birthDate: '1990-05-18');
     }
 
+    public function testRegistrationMustBelongToTheSameOrderAsItsParticipant(): void
+    {
+        $accountId = $this->fixtures->account();
+        $distanceId = $this->fixtures->distance($this->fixtures->event());
+        $participantId = $this->fixtures->participant($this->fixtures->order($accountId));
+        $otherOrderId = $this->fixtures->order($accountId);
+
+        $this->expectException(DriverException::class);
+        $this->expectExceptionMessage('fk_registrations_participant_id_order_id');
+
+        $this->db->executeStatement(
+            <<<'SQL'
+                INSERT INTO registrations (order_id, participant_id, distance_id, normalized_name, birth_date, status, created_at)
+                VALUES (:order_id, :participant_id, :distance_id, 'ana lima', '1990-05-17', 'pending', now());
+                SQL,
+            ['order_id' => $otherOrderId, 'participant_id' => $participantId, 'distance_id' => $distanceId],
+        );
+    }
+
     public function testPaymentHasAtMostOneRefund(): void
     {
         $paymentId = $this->insertPayment($this->fixtures->order($this->fixtures->account()), 'paid');
