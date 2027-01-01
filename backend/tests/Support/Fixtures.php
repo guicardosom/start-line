@@ -87,6 +87,24 @@ final class Fixtures
         ]);
     }
 
+    /**
+     * The JSON body of a payment request.
+     *
+     * @return array<string, mixed>
+     */
+    public static function paymentBody(string $name = 'Ana Lima'): array
+    {
+        return [
+            'participant' => [
+                'name' => $name,
+                'birthDate' => '1990-05-17',
+                'emergencyContact' => ['name' => 'Rui Lima', 'phone' => '555-0100'],
+            ],
+            'waiverAccepted' => true,
+            'paymentToken' => 'tok_ok',
+        ];
+    }
+
     private function now(): string
     {
         return (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->format(\DATE_ATOM);

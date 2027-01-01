@@ -2,13 +2,17 @@
 
 namespace App\Registration;
 
+use App\Payments\Payment;
+use App\Payments\PaymentProvider;
 use App\Payments\PaymentStatus;
 use App\Payments\PaymentStore;
+use App\Payments\ProviderUnavailable;
 use Doctrine\DBAL\Connection;
 use Psr\Clock\ClockInterface;
+use Psr\Log\LoggerInterface;
 
 /**
- * Turns a held spot into a payment.
+ * Turns a held spot into a payment, and charges it.
  */
 final class CheckoutService
 {
@@ -17,7 +21,41 @@ final class CheckoutService
         private readonly PaymentStore $payments,
         private readonly HoldExpirer $expirer,
         private readonly ClockInterface $clock,
+        private readonly PaymentProvider $provider,
+        private readonly RegistrationFinisher $finisher,
+        private readonly LoggerInterface $logger,
     ) {
+    }
+
+    /**
+     * Pays for a held spot and registers the participant (RUN-4, RUN-5, D-7).
+     *
+     * Safe to repeat: an order that already has a payment is answered from what is saved,
+     * without calling the provider, except that a new key may retry a failed payment.
+     *
+     * Concurrency: Call outside a transaction. Of several requests for one order only one
+     * gets Started, and only that one charges.
+     *
+     * Security: $accountId must come from the session, never from the request.
+     *
+     * @see \App\Tests\Registration\PaymentConcurrencyTest::testFiveIdenticalPaymentsChargeOnce()
+     * @see \App\Tests\Registration\PaymentApiTest::testNoTransactionIsOpenDuringTheCharge()
+     *
+     * @param string $token Stands for the runner's card. It is never stored.
+     */
+    public function pay(int $accountId, int $orderId, ParticipantDetails $participant, #[\SensitiveParameter] string $requestKey, #[\SensitiveParameter] string $token): PayResult
+    {
+        $start = $this->start($accountId, $orderId, $participant, $requestKey);
+
+        return match ($start->outcome) {
+            CheckoutOutcome::Started => $this->charge($start->payment, $token),
+            CheckoutOutcome::Existing => $this->savedResult($start->payment),
+            CheckoutOutcome::NotFound => new PayResult(PayOutcome::NotFound),
+            CheckoutOutcome::HoldNotActive => new PayResult(PayOutcome::HoldNotActive),
+            CheckoutOutcome::AlreadyRegistered => new PayResult(PayOutcome::AlreadyRegistered),
+            CheckoutOutcome::RegistrationInProgress => new PayResult(PayOutcome::RegistrationInProgress),
+            CheckoutOutcome::KeyReused => new PayResult(PayOutcome::KeyReused),
+        };
     }
 
     /**
@@ -92,6 +130,56 @@ final class CheckoutService
         $this->expirer->expire($hold['id']);
 
         return new CheckoutResult(CheckoutOutcome::HoldNotActive);
+    }
+
+    private function charge(Payment $payment, #[\SensitiveParameter] string $token): PayResult
+    {
+        try {
+            $result = $this->provider->charge($payment->requestKey, $payment->amountCents, $token);
+        } catch (ProviderUnavailable $e) {
+            // The runner may have been charged, so this is not a failure (D-19). The payment
+            // stays pending until the provider has been asked what happened.
+            $this->logger->warning('No answer to a charge', ['payment_id' => $payment->id, 'exception' => $e]);
+
+            return new PayResult(PayOutcome::Pending);
+        }
+
+        return match ($this->finisher->finish($payment, $result)) {
+            FinishOutcome::Failed => new PayResult(PayOutcome::Failed),
+            FinishOutcome::Confirmed, FinishOutcome::Refunded => $this->paidResult($payment->orderId),
+        };
+    }
+
+    private function savedResult(Payment $payment): PayResult
+    {
+        return match ($payment->status) {
+            PaymentStatus::Pending => new PayResult(PayOutcome::Pending),
+            PaymentStatus::Failed => new PayResult(PayOutcome::Failed),
+            PaymentStatus::Paid => $this->paidResult($payment->orderId),
+        };
+    }
+
+    /**
+     * A refunded payment stays "paid", so only the order tells the two apart.
+     */
+    private function paidResult(int $orderId): PayResult
+    {
+        $order = $this->db->fetchAssociative(
+            <<<'SQL'
+                SELECT
+                    o.status,
+                    r.id AS registration_id
+                FROM orders AS o
+                LEFT JOIN registrations AS r
+                    ON r.order_id = o.id
+                WHERE o.id = :id;
+                SQL,
+            ['id' => $orderId],
+        );
+
+        return 'refunded' === $order['status']
+            ? new PayResult(PayOutcome::Refunded)
+            : new PayResult(PayOutcome::Confirmed, $order['registration_id']);
     }
 
     /**

@@ -196,9 +196,38 @@ Errors are JSON, `{"error": "<code>"}`: 401 `not_signed_in`, 403 `forbidden`, 40
 Some endpoints need careful answers:
 
 - **`POST /holds`** takes `{"distanceId": 1}` and returns 201 with the new hold (`holdId`, `orderId`, `distanceId`, `priceCents`, `expiresAt`), 200 with the same body when repeated, or 409 with a reason: `sold_out`, `registration_closed` or `hold_exists`. An unknown or draft distance is 404 `not_found`.
-- **`GET /orders/{id}`** returns `id`, `status`, `priceCents` and `hold` (`holdId`, `distanceId`, `status`, `expiresAt`). Another runner’s order is 404 `not_found`.
+- **`GET /orders/{id}`** returns `id`, `status`, `priceCents`, `hold` (`holdId`, `distanceId`, `status`, `expiresAt`), `payment` (`status` of the latest payment, or null), `refund` (`status`, or null) and `registrationId` (null until the registration is confirmed). A refunded payment stays `paid`, so look at `refund` too. Everything is read in one repeatable-read transaction, so a payment that finishes meanwhile isn’t shown half done. Another runner’s order is 404 `not_found`.
 - **`DELETE /holds/{id}`** returns 204 once the spot is back. A hold that doesn’t exist, or is another runner’s, is 404 `not_found`. The runner’s own hold that is already released, expired (or overdue) or used is 409 `hold_not_active`, so a second release gets 409. One with a pending payment is 409 `payment_pending`, also while it is kept after its 10 minutes (D-25).
-- **`POST /orders/{id}/payments`** returns 200 when confirmed, 202 while the result is unknown, and 402 when declined.
+- **`POST /orders/{id}/payments`** takes the participant, the accepted waiver and a payment token, with an `Idempotency-Key` header of 16 to 64 letters, digits or hyphens. The answers are in the table below.
+- **`GET /registrations`** returns the runner’s own registrations, newest first, including `pending` ones: `id`, `orderId`, `status`, `participantName`, `eventName`, `distanceName` and `eventDate`.
+
+The body of `POST /orders/{id}/payments`:
+
+```json
+{
+  "participant": {
+    "name": "Ana Lima", "birthDate": "1990-05-17",
+    "emergencyContact": { "name": "Rui Lima", "phone": "555-0100" }
+  },
+  "waiverAccepted": true,
+  "paymentToken": "tok_ok"
+}
+```
+
+| Case | Answer |
+| --- | --- |
+| Registered, now or by an earlier request | 200 `{"status": "confirmed", "registrationId": 1}` |
+| Result not known yet | 202 `{"status": "pending"}` |
+| Declined, or a repeat of a key whose payment failed | 402 `payment_failed` |
+| Charged after the hold ended, and no spot was left | 409 `refunded` |
+| The hold has ended, and the order has no pending or paid payment | 409 `hold_not_active` |
+| The participant already has a confirmed registration for this distance | 409 `already_registered` |
+| Someone else is paying for the same participant and distance (D-24) | 409 `registration_in_progress` |
+| The key belongs to another order’s payment | 409 `key_reused` |
+| Missing or invalid header or body | 422 `invalid_request` |
+| The order doesn’t exist, or is another runner’s | 404 `not_found` |
+
+A key that was used before gets the answer of its own payment. A new key on an order with a pending or paid payment gets that payment’s answer, even after the hold has ended. Neither calls the provider again. Only after a failed payment does a new key start another one.
 
 `POST /holds` checks in this order, and the first match answers:
 

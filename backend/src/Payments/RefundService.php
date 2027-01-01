@@ -39,4 +39,23 @@ final class RefundService
             ],
         );
     }
+
+    /**
+     * @return string|null "pending" or "sent" (ck_refunds_status_valid). Null if the payment
+     *                     has no refund.
+     */
+    public function statusFor(int $paymentId): ?string
+    {
+        $status = $this->db->fetchOne(
+            <<<'SQL'
+                SELECT
+                    status
+                FROM refunds
+                WHERE payment_id = :payment_id;
+                SQL,
+            ['payment_id' => $paymentId],
+        );
+
+        return false === $status ? null : $status;
+    }
 }

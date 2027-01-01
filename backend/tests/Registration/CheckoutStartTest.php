@@ -14,9 +14,11 @@ use App\Registration\HoldOutcome;
 use App\Registration\HoldService;
 use App\Registration\HoldView;
 use App\Registration\ParticipantDetails;
+use App\Registration\RegistrationFinisher;
 use App\Registration\ReleaseOutcome;
 use App\Shared\RequestIdSubscriber;
 use App\Tests\Support\DatabaseTestCase;
+use App\Tests\Support\FakePaymentProvider;
 use App\Tests\Support\Fixtures;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
@@ -46,7 +48,16 @@ final class CheckoutStartTest extends DatabaseTestCase
         $spots = new SpotCounter($this->db);
         $this->expirer = new HoldExpirer($this->db, $spots, $this->clock, new NullLogger());
         $this->holds = new HoldService($this->db, new EventCatalog($this->db), $spots, $this->expirer, $this->payments, $this->clock);
-        $this->checkout = new CheckoutService($this->db, $this->payments, $this->expirer, $this->clock);
+        // These tests only start payments, so the provider and the finisher are never used.
+        $this->checkout = new CheckoutService(
+            $this->db,
+            $this->payments,
+            $this->expirer,
+            $this->clock,
+            new FakePaymentProvider(),
+            static::getContainer()->get(RegistrationFinisher::class),
+            new NullLogger(),
+        );
 
         $this->eventId = $this->fixtures->event(['opens_at' => '2027-01-01T00:00:00+00:00', 'closes_at' => '2027-02-01T00:00:00+00:00']);
         $this->distanceId = $this->fixtures->distance($this->eventId, capacity: 5, priceCents: self::PRICE_CENTS);
@@ -263,6 +274,35 @@ final class CheckoutStartTest extends DatabaseTestCase
                 status
             FROM registrations;
             SQL));
+    }
+
+    /**
+     * As long as the payment has no result, every repeat is answered with it, and never with
+     * "hold not active": the runner may have been charged.
+     */
+    public function testPendingPaymentIsReturnedEvenAfterTheHoldHasEnded(): void
+    {
+        $payment = $this->start()->payment;
+
+        // One minute overdue, so the hold is kept for the payment (D-25).
+        $this->clock->sleep(600 + 60);
+        foreach (['key-1', 'key-2'] as $key) {
+            $repeat = $this->start($key);
+            self::assertSame(CheckoutOutcome::Existing, $repeat->outcome, $key);
+            self::assertEquals($payment, $repeat->payment, $key);
+        }
+        $this->assertHold('active', spotsTaken: 1);
+
+        // Two minutes overdue: the hold ends, but the payment is still unanswered.
+        $this->clock->sleep(60);
+        self::assertTrue($this->expirer->expire($this->hold->holdId));
+        foreach (['key-1', 'key-2'] as $key) {
+            $repeat = $this->start($key);
+            self::assertSame(CheckoutOutcome::Existing, $repeat->outcome, $key);
+            self::assertEquals($payment, $repeat->payment, $key);
+        }
+        self::assertSame(1, $this->rowCount('payments'));
+        $this->assertHold('expired', spotsTaken: 0);
     }
 
     public function testNoNewPaymentOnceTheTenMinutesAreOver(): void

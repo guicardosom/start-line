@@ -23,6 +23,7 @@ use App\Registration\PaymentCheckCommand;
 use App\Registration\RegistrationFinisher;
 use App\Shared\RequestIdSubscriber;
 use App\Tests\Support\DatabaseTestCase;
+use App\Tests\Support\FakePaymentProvider;
 use App\Tests\Support\Fixtures;
 use Doctrine\DBAL\Connection;
 use Monolog\Handler\TestHandler;
@@ -59,7 +60,16 @@ final class RegistrationFinisherTest extends DatabaseTestCase
         $spots = new SpotCounter($this->db);
         $this->expirer = new HoldExpirer($this->db, $spots, $this->clock, new NullLogger());
         $this->holds = new HoldService($this->db, new EventCatalog($this->db), $spots, $this->expirer, $this->payments, $this->clock);
-        $this->checkout = new CheckoutService($this->db, $this->payments, $this->expirer, $this->clock);
+        // These tests only start payments, so the provider and the finisher are never used.
+        $this->checkout = new CheckoutService(
+            $this->db,
+            $this->payments,
+            $this->expirer,
+            $this->clock,
+            new FakePaymentProvider(),
+            static::getContainer()->get(RegistrationFinisher::class),
+            new NullLogger(),
+        );
         $this->log = new TestHandler();
         $this->finisher = $this->finisherOn($this->db);
 

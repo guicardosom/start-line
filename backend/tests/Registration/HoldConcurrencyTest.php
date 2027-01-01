@@ -180,7 +180,7 @@ final class HoldConcurrencyTest extends DatabaseTestCase
         $release->wait();
 
         self::assertSame(
-            $paymentFirst ? ['Started', 'PaymentPending'] : ['HoldNotActive', 'Released'],
+            $paymentFirst ? ['Pending', 'PaymentPending'] : ['HoldNotActive', 'Released'],
             [trim($payment->getOutput()), trim($release->getOutput())],
             $payment->getErrorOutput().$release->getErrorOutput(),
         );
@@ -223,7 +223,7 @@ final class HoldConcurrencyTest extends DatabaseTestCase
         $payment->wait();
         $expiry->wait();
 
-        self::assertSame(['Started', '0'], [trim($payment->getOutput()), trim($expiry->getOutput())], $payment->getErrorOutput().$expiry->getErrorOutput());
+        self::assertSame(['Pending', '0'], [trim($payment->getOutput()), trim($expiry->getOutput())], $payment->getErrorOutput().$expiry->getErrorOutput());
         self::assertSame('active', $this->holdStatus($hold->holdId));
         $this->assertSpots($distanceId, 1);
         $this->assertStarted(1);
@@ -240,7 +240,7 @@ final class HoldConcurrencyTest extends DatabaseTestCase
 
         $outcomes = $this->runTogether($processes, 'holds');
 
-        $this->assertOutcomes(['Existing' => 4, 'Started' => 1], $outcomes, $processes);
+        $this->assertOutcomes(['Pending' => 5], $outcomes, $processes);
         $this->assertStarted(1);
     }
 
@@ -256,7 +256,7 @@ final class HoldConcurrencyTest extends DatabaseTestCase
         // The gate is the insert that reserves the participant, the last moment they can meet.
         $outcomes = $this->runTogether($processes, 'registrations');
 
-        $this->assertOutcomes(['RegistrationInProgress' => 1, 'Started' => 1], $outcomes, $processes);
+        $this->assertOutcomes(['Pending' => 1, 'RegistrationInProgress' => 1], $outcomes, $processes);
         $this->assertStarted(1);
         $this->assertSpots($distanceId, 2);
     }
@@ -273,7 +273,7 @@ final class HoldConcurrencyTest extends DatabaseTestCase
         // Both have already looked for the key and not found it.
         $outcomes = $this->runTogether($processes, 'payments');
 
-        $this->assertOutcomes(['KeyReused' => 1, 'Started' => 1], $outcomes, $processes);
+        $this->assertOutcomes(['KeyReused' => 1, 'Pending' => 1], $outcomes, $processes);
         $this->assertStarted(1);
         $this->assertSpots($distanceId, 2);
     }
@@ -288,18 +288,16 @@ final class HoldConcurrencyTest extends DatabaseTestCase
         return [$accountId, static::getContainer()->get(HoldService::class)->startHold($accountId, $distanceId)->hold];
     }
 
+    /**
+     * The provider never answers, so what the payment started stays pending and can be counted.
+     */
     private function payProcess(int $accountId, int $orderId, string $requestKey, string $name = 'Ana Lima'): Process
     {
-        $process = new Process(['php', 'bin/console', 'app:order:pay', (string) $accountId, (string) $orderId, '--env=test']);
-        $process->setInput(json_encode([
-            'requestKey' => $requestKey,
-            'participant' => [
-                'name' => $name,
-                'birthDate' => '1990-05-17',
-                'emergencyContact' => ['name' => 'Rui Lima', 'phone' => '555-0100'],
-            ],
-            'waiverAccepted' => true,
-        ]));
+        $process = new Process(
+            ['php', 'bin/console', 'app:order:pay', (string) $accountId, (string) $orderId, '--env=test'],
+            env: ['FAKE_PAYMENTS_UNREACHABLE' => '1'],
+        );
+        $process->setInput(json_encode(['requestKey' => $requestKey] + Fixtures::paymentBody($name)));
 
         return $process;
     }
