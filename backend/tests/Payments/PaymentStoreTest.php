@@ -10,6 +10,7 @@ use App\Shared\RequestIdSubscriber;
 use App\Tests\Support\DatabaseTestCase;
 use App\Tests\Support\FakePaymentProvider;
 use App\Tests\Support\Fixtures;
+use Doctrine\DBAL\DriverManager;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
@@ -138,6 +139,37 @@ final class PaymentStoreTest extends DatabaseTestCase
         $this->payments->markFailed($second->id);
         $this->clock->sleep(60);
         self::assertNull($this->payments->claimDue());
+    }
+
+    public function testASecondWorkerClaimsAnotherPaymentWithoutWaiting(): void
+    {
+        $first = $this->start();
+        $this->clock->sleep(1);
+        $this->orderId = $this->fixtures->order($this->fixtures->account('other@example.com'));
+        $second = $this->start('key-2');
+        $this->clock->sleep(60);
+
+        // The other worker is a second database connection, which keeps its claim
+        // uncommitted, so the row stays locked.
+        $other = DriverManager::getConnection($this->db->getParams());
+        $other->beginTransaction();
+        try {
+            self::assertSame($first->id, (new PaymentStore($other, $this->clock, $this->requestIds))->claimDue()->id);
+
+            // Without SKIP LOCKED the claim would wait for that lock for ever, because
+            // only this process can release it. The timeout turns that into a failure.
+            $this->db->executeStatement("SET lock_timeout = '2s'");
+            try {
+                self::assertSame($second->id, $this->payments->claimDue()->id);
+                // The only other due payment is locked, so there is nothing to take.
+                self::assertNull($this->payments->claimDue());
+            } finally {
+                $this->db->executeStatement('RESET lock_timeout');
+            }
+        } finally {
+            $other->rollBack();
+            $other->close();
+        }
     }
 
     public function testTestsGetTheFakeProvider(): void

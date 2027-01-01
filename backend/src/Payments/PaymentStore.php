@@ -128,6 +128,8 @@ final class PaymentStore
      * next_check_at keeps others away afterwards. If the worker dies, the payment is simply
      * due again.
      *
+     * @see \App\Tests\Payments\PaymentStoreTest::testASecondWorkerClaimsAnotherPaymentWithoutWaiting()
+     *
      * @return Payment|null Null if none is due.
      */
     public function claimDue(): ?Payment
