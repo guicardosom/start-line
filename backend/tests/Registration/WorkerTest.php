@@ -11,6 +11,7 @@ use App\Registration\HoldExpirer;
 use App\Registration\HoldService;
 use App\Registration\ReleaseOutcome;
 use App\Registration\WorkerCommand;
+use App\Shared\JobLoop;
 use App\Tests\Support\DatabaseTestCase;
 use App\Tests\Support\Fixtures;
 use Doctrine\DBAL\Connection;
@@ -608,7 +609,7 @@ final class WorkerTest extends DatabaseTestCase
         $logger = new Logger('test', [$log]);
         $spots = new SpotCounter($db);
 
-        return new WorkerCommand(new HoldExpirer($db, $spots, $clock, $logger), new CounterCheck($db, $spots), $db, $logger);
+        return new WorkerCommand(new HoldExpirer($db, $spots, $clock, $logger), new CounterCheck($db, $spots), new JobLoop($db, $logger), $logger);
     }
 
     private function holdStatus(int $holdId): string
