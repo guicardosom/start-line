@@ -24,7 +24,7 @@ There are two kinds of user. An **organizer** creates events and manages the peo
 | Capacity | The most spots a distance can have taken at any moment |
 | Hold | A spot reserved for one runner for 10 minutes while they check out |
 | Order | The record of what a runner is buying and its payment |
-| Registration | A participant’s confirmed place in a distance |
+| Registration | A participant’s place in a distance: pending while its payment is being settled, then confirmed, and cancelled if the organizer cancels it |
 | Spots left | Capacity minus active holds minus confirmed registrations |
 | Rush | The first minutes after registration opens, when demand far exceeds capacity |
 
@@ -76,7 +76,7 @@ Version 1 is complete when every Must works. A Should can slip without blocking 
 | RUN-2 | Hold a spot while registration is open, and see the time remaining | Must |
 | RUN-3 | See a clear “sold out” message when no spot is left, not an error | Must |
 | RUN-4 | Register themselves or someone else: enter the participant’s name, date of birth and emergency contact, and accept the event’s waiver | Must |
-| RUN-5 | Pay the price shown when the hold began, and retry a failed payment while the hold lasts | Must |
+| RUN-5 | Pay the price shown when the hold began, and retry a failed payment within the hold’s 10 minutes | Must |
 | RUN-6 | Receive a confirmation email | Must |
 | RUN-7 | View every registration they made and its status | Must |
 | RUN-8 | Refresh or reopen checkout during a hold and continue where they left off | Should |

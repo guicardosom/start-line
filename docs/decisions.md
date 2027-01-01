@@ -253,6 +253,8 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 
 **Revisit when:** the worker can’t keep up. A second copy or a message queue would come next.
 
+**Changed by D-20:** split in two. `app:worker` keeps the database-only jobs, and `app:worker:external` makes the outside calls.
+
 ### D-16: Give a released hold its own status
 
 **Decision:** a runner can release their own active hold (`DELETE /holds/{id}`). The hold and its order become `released`, and the spot returns in the same transaction.
@@ -349,7 +351,7 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 
 **Cost:** a family pays several times and might not get every spot.
 
-**Revisit when:** version 1 passes its acceptance tests.
+**Revisit when:** plan 2 is done. Group checkout comes next, as plan 2b.
 
 ### D-11: Always refund cancellations in full
 
