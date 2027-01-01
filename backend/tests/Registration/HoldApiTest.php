@@ -3,6 +3,8 @@
 namespace App\Tests\Registration;
 
 use App\Accounts\AccountUser;
+use App\Registration\CheckoutService;
+use App\Registration\ParticipantDetails;
 use App\Tests\Support\DatabaseTestCase;
 use App\Tests\Support\Fixtures;
 
@@ -272,6 +274,27 @@ final class HoldApiTest extends DatabaseTestCase
             FROM orders;
             SQL));
         $this->assertSpotsTaken(0);
+    }
+
+    public function testHoldWithAPendingPaymentCannotBeReleased(): void
+    {
+        $accountId = $this->fixtures->account();
+        $this->signInAs($accountId);
+        $hold = $this->holdASpot();
+        $participant = ParticipantDetails::fromArray([
+            'participant' => [
+                'name' => 'Ana Lima',
+                'birthDate' => '1990-05-17',
+                'emergencyContact' => ['name' => 'Rui Lima', 'phone' => '555-0100'],
+            ],
+            'waiverAccepted' => true,
+        ]);
+        static::getContainer()->get(CheckoutService::class)->start($accountId, $hold['orderId'], $participant, 'key-1');
+
+        $this->release($hold['holdId']);
+
+        $this->assertError(409, 'payment_pending');
+        $this->assertSpotsTaken(1);
     }
 
     public function testReleasingNeedsASignedInRunner(): void

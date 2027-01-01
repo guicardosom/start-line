@@ -10,5 +10,7 @@ enum ReleaseOutcome
 {
     case Released;
     case NotActive;
+    // The charge may still succeed, so the spot is kept for it (D-16).
+    case PaymentPending;
     case NotFound;
 }

@@ -113,9 +113,9 @@ WHERE id = :id AND spots_taken < capacity;
 
 It runs last in step 1 because every runner competes for that row, so it should stay locked for as short a time as possible.
 
-**Releasing** (RUN-9, D-16) is one transaction: mark the hold `released` if it is the runner’s own, still `active` and not overdue, mark the order `released`, then subtract 1 from `spots_taken`. An overdue hold counts as expired even if the worker hasn’t reached it: the release is refused and the hold is expired there and then. For plan 2: a hold with a pending payment can’t be released, because the charge may still succeed.
+**Releasing** (RUN-9, D-16) is one transaction: mark the hold `released` if it is the runner’s own, still `active` and not overdue, mark the order `released`, then subtract 1 from `spots_taken`. An overdue hold counts as expired even if the worker hasn’t reached it: the release is refused and the hold is expired there and then. A hold with a pending payment can’t be released, because the charge may still succeed. This is checked after the hold’s `UPDATE`, in the same transaction: the `UPDATE` waits for a payment that is being started, so the check then sees it.
 
-**A payment that started in time can finish** (D-25). For plan 2: if the payment is still `pending` when the 10 minutes run out, the hold is kept until the payment is settled, for 2 minutes at most. `expires_at` doesn’t change, and no new payment can start after it.
+**A payment that started in time can finish** (D-25). If the payment is still `pending` when the 10 minutes run out, the hold is kept until the payment is settled, for 2 minutes at most. The expiry checks this after its own `UPDATE`, as a release does. `expires_at` doesn’t change, and no new payment can start after it.
 
 **Releasing and expiring can’t both win** either, for the same reason as below.
 
@@ -137,9 +137,9 @@ A worker is the same Symfony code started with a different command, in its own c
 
 Every job is safe to repeat, except that a crash at the wrong moment can send an email twice. That is better than never sending it.
 
-So far only `app:worker` is built, and it expires every overdue hold after exactly 10 minutes; `app:worker:external`, the extra 2 minutes, and confirmed registrations in the check come with payments.
+So far only `app:worker` is built; `app:worker:external` and confirmed registrations in the check come with payments.
 
-- A round expires every hold that was overdue when it started, oldest first, each in its own transaction. It reads them 500 at a time, carrying on after the last one read, so one that fails is logged, tried again next round, and never holds back the others. Holds that fall due during the round wait for the next one, so a round always ends. A large backlog delays the counter check until it is cleared.
+- A round expires every hold that was overdue when it started, except the ones kept for a pending payment, oldest first, each in its own transaction. It reads them 500 at a time, carrying on after the last one read, so one that fails is logged, tried again next round, and never holds back the others. Holds that fall due during the round wait for the next one, so a round always ends. A large backlog delays the counter check until it is cleared.
 - If a connection is lost while a hold is being expired, that hold is logged and the round carries on if the database can be reached again. If it can't, the round ends there, logging that hold and the failed job, not every hold left.
 - The check reads both numbers in one repeatable-read transaction, so holds taken during a rush don't look like differences. `app:counter:check` runs it by hand and exits with 1 if there is a difference.
 - A job that fails is logged and runs again at its next turn. The database connection is closed after each job, so a database restart between rounds costs no failed job. A connection lost while the expiry job reads its holds, or during the counter check, fails that job, as does a database that stays unreachable; the next job connects afresh.
@@ -196,16 +196,16 @@ Some endpoints need careful answers:
 
 - **`POST /holds`** takes `{"distanceId": 1}` and returns 201 with the new hold (`holdId`, `orderId`, `distanceId`, `priceCents`, `expiresAt`), 200 with the same body when repeated, or 409 with a reason: `sold_out`, `registration_closed` or `hold_exists`. An unknown or draft distance is 404 `not_found`.
 - **`GET /orders/{id}`** returns `id`, `status`, `priceCents` and `hold` (`holdId`, `distanceId`, `status`, `expiresAt`). Another runner’s order is 404 `not_found`.
-- **`DELETE /holds/{id}`** returns 204 once the spot is back. A hold that doesn’t exist, or is another runner’s, is 404 `not_found`. The runner’s own hold that is already released, expired (or overdue) or used is 409 `hold_not_active`, so a second release gets 409.
+- **`DELETE /holds/{id}`** returns 204 once the spot is back. A hold that doesn’t exist, or is another runner’s, is 404 `not_found`. The runner’s own hold that is already released, expired (or overdue) or used is 409 `hold_not_active`, so a second release gets 409. One with a pending payment is 409 `payment_pending`, also while it is kept after its 10 minutes (D-25).
 - **`POST /orders/{id}/payments`** returns 200 when confirmed, 202 while the result is unknown, and 402 when declined.
 
 `POST /holds` checks in this order, and the first match answers:
 
 1. The distance doesn’t exist or is a draft: `not_found`.
-2. The account’s overdue hold, if any, is expired now, in its own transaction, without waiting for the worker. A hold that is overdue at this step is expired, not returned. One that runs out in the few milliseconds after it can still be returned, with an `expiresAt` already past; no spot is oversold.
-3. The account holds **this** distance: the existing hold (200), **even if registration has closed**. A retry gets the same answer as the request it repeats (SYS-5).
+2. The account’s overdue hold, if any, is expired now, in its own transaction, without waiting for the worker. The exception is a hold kept for its pending payment, for up to 2 minutes (D-25).
+3. The account holds **this** distance, and the hold isn’t overdue: the existing hold (200), **even if registration has closed**. A retry gets the same answer as the request it repeats (SYS-5).
 4. Outside `opens_at <= now < closes_at`: `registration_closed`.
-5. The account holds **another** distance: `hold_exists`. The hold is not moved or changed, and no spot is taken on the other distance.
+5. The account holds **another** distance, or has an overdue hold that is kept (step 2), even for this distance: `hold_exists`. The hold is not moved or changed, and no spot is taken on the other distance. A hold that runs out in the few milliseconds after step 2 gets this answer too, and the next try expires it.
 6. No spot left: `sold_out`.
 
 So for another distance, `registration_closed` wins over `hold_exists`, and `hold_exists` wins over `sold_out`. If two requests from one account race, the unique index rejects the second one’s hold; it rolls back and answers as in steps 3 to 5. If the hold that blocked it is already gone, it tries once more, and answers `hold_exists` if that happens twice.

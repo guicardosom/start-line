@@ -4,11 +4,13 @@ namespace App\Tests\Registration;
 
 use App\Events\EventCatalog;
 use App\Events\SpotCounter;
+use App\Payments\PaymentStore;
 use App\Registration\HoldExpirer;
 use App\Registration\HoldOutcome;
 use App\Registration\HoldResult;
 use App\Registration\HoldService;
 use App\Registration\ReleaseOutcome;
+use App\Shared\RequestIdSubscriber;
 use App\Tests\Support\DatabaseTestCase;
 use App\Tests\Support\Fixtures;
 use Psr\Log\NullLogger;
@@ -36,7 +38,7 @@ final class HoldServiceTest extends DatabaseTestCase
         $this->clock = new MockClock('2027-01-10T12:00:00+00:00');
         $counter = new SpotCounter($this->db);
         $this->expirer = new HoldExpirer($this->db, $counter, $this->clock, new NullLogger());
-        $this->holds = new HoldService($this->db, new EventCatalog($this->db), $counter, $this->expirer, $this->clock);
+        $this->holds = new HoldService($this->db, new EventCatalog($this->db), $counter, $this->expirer, new PaymentStore($this->db, $this->clock, new RequestIdSubscriber()), $this->clock);
 
         $this->accountId = $this->fixtures->account();
         $this->eventId = $this->fixtures->event(['opens_at' => self::OPENS_AT, 'closes_at' => self::CLOSES_AT]);

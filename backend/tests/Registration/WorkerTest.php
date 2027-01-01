@@ -4,6 +4,7 @@ namespace App\Tests\Registration;
 
 use App\Events\EventCatalog;
 use App\Events\SpotCounter;
+use App\Payments\PaymentStore;
 use App\Registration\CounterCheck;
 use App\Registration\CounterDifference;
 use App\Registration\HoldExpirer;
@@ -162,7 +163,7 @@ final class WorkerTest extends DatabaseTestCase
         $db = new class($this->db->getParams(), $this->db->getDriver()) extends Connection {
             public int $transactions = 0;
 
-            public function transactional(\Closure $func): mixed
+            public function beginTransaction(): void
             {
                 ++$this->transactions;
 
@@ -507,6 +508,7 @@ final class WorkerTest extends DatabaseTestCase
             static::getContainer()->get(EventCatalog::class),
             new SpotCounter($this->db),
             $this->expirerAt($now),
+            static::getContainer()->get(PaymentStore::class),
             new MockClock($now),
         );
     }

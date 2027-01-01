@@ -5,6 +5,8 @@ namespace App\Registration;
 use App\Events\DistanceForHold;
 use App\Events\EventCatalog;
 use App\Events\SpotCounter;
+use App\Payments\PaymentStatus;
+use App\Payments\PaymentStore;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Psr\Clock\ClockInterface;
@@ -18,6 +20,7 @@ final class HoldService
         private readonly EventCatalog $events,
         private readonly SpotCounter $spots,
         private readonly HoldExpirer $expirer,
+        private readonly PaymentStore $payments,
         private readonly ClockInterface $clock,
     ) {
     }
@@ -51,12 +54,13 @@ final class HoldService
         for ($attempt = 1; $attempt <= 2; ++$attempt) {
             $existing = $this->activeHold($accountId);
             // A repeat of a successful request gets the same hold while it lasts, even after
-            // registration closes (SYS-5).
-            if (null !== $existing && $existing->distanceId === $distanceId) {
+            // registration closes (SYS-5). An overdue hold that is kept for its payment (D-25)
+            // isn't returned, because no new payment can start on it.
+            $now = $this->clock->now();
+            if (null !== $existing && $existing->distanceId === $distanceId && $now < $existing->expiresAt) {
                 return new HoldResult(HoldOutcome::Existing, $existing);
             }
 
-            $now = $this->clock->now();
             if ($now < $distance->opensAt || $now >= $distance->closesAt) {
                 return new HoldResult(HoldOutcome::RegistrationClosed);
             }
@@ -82,17 +86,20 @@ final class HoldService
     /**
      * Gives up the account's own active hold and returns its spot at once (RUN-9, D-16).
      *
-     * An overdue hold is expired instead.
+     * An overdue hold is expired instead. A hold with a pending payment is left alone, because
+     * the runner may already have been charged.
      *
      * Concurrency: Call outside a transaction. Only one of several releases, or an expiry, can
-     * win.
+     * win. A release and the start of a payment can't both succeed.
      *
      * @see \App\Tests\Registration\HoldConcurrencyTest::testParallelReleasesReturnTheSpotOnce()
      * @see \App\Tests\Registration\HoldConcurrencyTest::testReleaseRacingExpiryReturnsTheSpotOnce()
+     * @see \App\Tests\Registration\HoldConcurrencyTest::testReleaseRacingAPaymentStartNeverDoesBoth()
      */
     public function release(int $accountId, int $holdId): ReleaseOutcome
     {
-        $released = $this->db->transactional(function () use ($accountId, $holdId): bool {
+        $this->db->beginTransaction();
+        try {
             // Owner, status and time are checked by the UPDATE itself, so a second
             // release or the expiry of the same hold can't also win.
             $hold = $this->db->fetchAssociative(
@@ -108,23 +115,29 @@ final class HoldService
                 ['id' => $holdId, 'account' => $accountId, 'now' => $this->clock->now()->format('Y-m-d\TH:i:s.uP')],
             );
 
-            if (false === $hold) {
-                return false;
+            if (false !== $hold) {
+                // After the UPDATE, which waits for a payment that is being started. A query
+                // made before it would miss that payment.
+                if (PaymentStatus::Pending === $this->payments->latestForOrder($hold['order_id'])?->status) {
+                    return ReleaseOutcome::PaymentPending;
+                }
+
+                $this->db->executeStatement(<<<'SQL'
+                    UPDATE orders
+                    SET status = 'released'
+                    WHERE id = :id;
+                    SQL, ['id' => $hold['order_id']]);
+                // Last, so the busy distance row is locked as briefly as possible.
+                $this->spots->releaseSpot($hold['distance_id']);
+                $this->db->commit();
+
+                return ReleaseOutcome::Released;
             }
-
-            $this->db->executeStatement(<<<'SQL'
-                UPDATE orders
-                SET status = 'released'
-                WHERE id = :id;
-                SQL, ['id' => $hold['order_id']]);
-            // Last, so the busy distance row is locked as briefly as possible.
-            $this->spots->releaseSpot($hold['distance_id']);
-
-            return true;
-        });
-
-        if ($released) {
-            return ReleaseOutcome::Released;
+        } finally {
+            // Still open means nothing to release, a pending payment or an exception.
+            if ($this->db->isTransactionActive()) {
+                $this->db->rollBack();
+            }
         }
 
         $owned = $this->db->fetchOne(
@@ -145,7 +158,18 @@ final class HoldService
         // returns. For any other hold this changes nothing.
         $this->expirer->expire($holdId);
 
-        return ReleaseOutcome::NotActive;
+        // Still active after that means it was kept for its pending payment (D-25).
+        $status = $this->db->fetchOne(
+            <<<'SQL'
+                SELECT
+                    status
+                FROM holds
+                WHERE id = :id;
+                SQL,
+            ['id' => $holdId],
+        );
+
+        return 'active' === $status ? ReleaseOutcome::PaymentPending : ReleaseOutcome::NotActive;
     }
 
     private function createHold(int $accountId, DistanceForHold $distance, \DateTimeImmutable $now): HoldResult

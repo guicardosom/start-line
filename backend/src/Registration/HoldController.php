@@ -61,7 +61,8 @@ final class HoldController
     /**
      * Gives up the runner's own hold; anyone else's is a 404 (RUN-9, D-16).
      *
-     * @return Response 204, or 409 hold_not_active if the hold already ended.
+     * @return Response 204, or 409 hold_not_active if the hold already ended, or
+     *                  payment_pending while its payment has no result.
      */
     #[Route('/holds/{id}', methods: ['DELETE'], requirements: ['id' => '\d{1,18}'])]
     public function release(int $id, #[CurrentUser] AccountUser $user): Response
@@ -69,6 +70,7 @@ final class HoldController
         return match ($this->holds->release($user->id, $id)) {
             ReleaseOutcome::Released => new Response(status: 204),
             ReleaseOutcome::NotActive => new JsonResponse(['error' => 'hold_not_active'], 409),
+            ReleaseOutcome::PaymentPending => new JsonResponse(['error' => 'payment_pending'], 409),
             ReleaseOutcome::NotFound => throw new NotFoundHttpException(),
         };
     }
