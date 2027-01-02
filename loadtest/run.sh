@@ -127,15 +127,20 @@ rush_end=$(sed -n 's/.*rush-end \([0-9]*\).*/\1/p' "$OUT/k6.txt" | head -1)
   grep -E '^ +(iterations|dropped_iterations|vus|vus_max|http_reqs)\.' "$OUT/k6.txt"
 } | tee "$OUT/resources-summary.txt" || true # a k6 that crashed must not skip the counter check
 
-# Returns 1 if a payment is still pending or a spot has no confirmed registration.
+# Returns 1 if a payment is still pending, a spot has no confirmed registration, or the
+# stand-in charged more or fewer times than there are paid payments.
 check_payments() {
-  local failed=0 confirmed expected=$((RUNNERS < SPOTS ? RUNNERS : SPOTS))
+  local failed=0 confirmed charges paid expected=$((RUNNERS < SPOTS ? RUNNERS : SPOTS))
   # k6 only sees the payments answered at once. An unanswered one is settled later.
   wait_for_pending_work || failed=1
   confirmed=$(count_rows registrations confirmed)
   echo "confirmed registrations: $confirmed of $expected"
   [ "$confirmed" = "$expected" ] || failed=1
-  echo "charges at the stand-in: $(stand_in_total charges), refunds: $(stand_in_total refunds)"
+  # Only the stand-in knows about a second charge for the same spot (NFR-2).
+  charges=$(stand_in_total charges)
+  paid=$(count_rows payments paid)
+  echo "charges at the stand-in: $charges, paid payments: $paid, refunds at the stand-in: $(stand_in_total refunds)"
+  [ "$charges" = "$paid" ] || failed=1
   sql "SELECT
       'payments paid=' || count(*) FILTER (WHERE status = 'paid')
       || ' failed=' || count(*) FILTER (WHERE status = 'failed')

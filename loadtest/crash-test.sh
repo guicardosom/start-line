@@ -50,15 +50,17 @@ echo "--- Crash: killing the app and both workers"
 # restart a container that was killed this way, whatever its restart policy.
 compose kill --signal SIGKILL app worker worker-external
 # Nothing that could change these numbers is running now.
+pending_at_crash=$(count_rows payments pending)
+saved_at_crash=$(sql 'SELECT count(*) FROM payments')
 {
   echo "pending at the crash (payments refunds emails): $(pending_work)"
-  echo "payments saved at the crash: $(sql 'SELECT count(*) FROM payments')"
+  echo "payments saved at the crash: $saved_at_crash"
   echo "charged at the stand-in, but not yet paid in the database: $(($(stand_in_total charges) - $(count_rows payments paid)))"
 } | tee "$OUT/crash.txt"
 
 compose up -d --wait app worker worker-external
-# nginx looks up the app's address only when it starts, and the new container may have
-# another one.
+# nginx looks up the app's address only when it starts, and a container that starts again can
+# get another one. Whether the site would recover without this is not tested.
 compose restart nginx
 echo "--- Started again; waiting for the rush to end"
 
@@ -95,8 +97,7 @@ wait_for_pending_work | tee "$OUT/wait.txt" || waited=$?
 expect 'work still pending (1 = yes)' "$waited" 0
 expect 'exit code of app:counter:check' "$(exit_code_of app:counter:check)" 0
 expect 'exit code of app:payments:check' "$(exit_code_of app:payments:check)" 0
-charges=$(stand_in_total charges)
-expect 'charges at the stand-in, compared with paid payments' "$charges" "$(count_rows payments paid)"
+expect 'charges at the stand-in, compared with paid payments' "$(stand_in_total charges)" "$(count_rows payments paid)"
 expect 'refunds at the stand-in, compared with sent refunds' "$(stand_in_total refunds)" "$(count_rows refunds sent)"
 # Counts the rows themselves: a constraint already keeps spots_taken within the capacity.
 expect 'distances over capacity' "$(sql "SELECT
@@ -104,10 +105,18 @@ expect 'distances over capacity' "$(sql "SELECT
 FROM distances AS d
 WHERE d.capacity < (SELECT count(*) FROM holds AS h WHERE h.distance_id = d.id AND h.status = 'active')
     + (SELECT count(*) FROM registrations AS r WHERE r.distance_id = d.id AND r.status = 'confirmed');")" 0
-if [ "$charges" = 0 ]; then
-  echo "FAILED  nobody paid, so this run proves nothing"
-  failures=$((failures + 1))
-fi
+# Without these two, a crash that interrupted nothing, or a site that never came back, would
+# pass: the checks above find nothing wrong when nothing happened.
+expect_above_zero() {
+  if [ "$2" -gt 0 ]; then
+    echo "ok      $1: $2"
+  else
+    echo "FAILED  $1: $2, expected more than 0"
+    failures=$((failures + 1))
+  fi
+}
+expect_above_zero 'payments pending at the crash' "$pending_at_crash"
+expect_above_zero 'payments saved after the restart' "$(($(sql 'SELECT count(*) FROM payments') - saved_at_crash))"
 sql "SELECT
     'payments: ' || (SELECT string_agg(status || '=' || n, ' ' ORDER BY status) FROM (SELECT status, count(*) AS n FROM payments GROUP BY status) AS p)
     || ', confirmed registrations: ' || (SELECT count(*) FROM registrations WHERE status = 'confirmed')

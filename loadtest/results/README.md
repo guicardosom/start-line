@@ -33,21 +33,27 @@ commas are used equally often.
 
 k6 sees only the payments that are answered at once. So after the rush the script waits,
 for up to 5 minutes, until nothing is pending. The run then fails unless every spot has a
-confirmed registration. Payment times are reported without a threshold.
+confirmed registration, and the stand-in has as many charges as there are `paid`
+payments. Payment times are reported without a threshold.
 
 ## The crash test
 
 `make crashtest` runs a rush in which a third of the payments are answered at once, a
 third after 2 seconds, and a third are charged but answered with an error (`tok_lost`).
-Ten seconds in, it kills the app and both workers with SIGKILL and starts them again. It
+Ten seconds in, it kills the app and both workers with SIGKILL and starts them again. Then
+it restarts nginx, which looks up the app's address only when it starts. Whether the site
+would recover without that is not tested. It
 uses the normal stack's 20 workers and 100 connections. Requests that fail while the app is
-down are expected. It passes when, within 5 minutes:
+down are expected. It passes when, within 5 minutes of the rush ending:
 
 - no payment, refund or email is pending
 - the counter check and the payments check find nothing
 - the stand-in has as many charges as there are `paid` payments, and as many refunds as
   there are `sent` refunds
 - no distance is over capacity
+
+It also fails if no payment was pending at the crash, or if no new payment was saved after
+the restart, because such a run proves nothing.
 
 ## Raw output
 
