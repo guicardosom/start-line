@@ -64,6 +64,9 @@ final class AccountApiTest extends DatabaseTestCase
         $with = static fn (array $changes): array => [json_encode(array_merge($valid, $changes))];
 
         yield 'bad email' => $with(['email' => 'not-an-email']);
+        // The mailer rejects these two, so a confirmation could never be sent.
+        yield 'two dots in a row in the email' => $with(['email' => 'a..b@example.com']);
+        yield 'email starting with a dot' => $with(['email' => '.a@example.com']);
         yield 'email too long' => $with(['email' => str_repeat('a', 300).'@example.com']);
         yield 'password under 12 characters' => $with(['password' => 'eleven-char']);
         yield 'password too long' => $with(['password' => str_repeat('a', 5000)]);
