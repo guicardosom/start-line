@@ -29,16 +29,20 @@ down:
 migrate:
 	$(CONSOLE) doctrine:migrations:migrate --no-interaction --allow-no-migration
 
-# Needs "make up" first. Tests use their own database, app_test.
+# Needs "make up" first, and the payment stand-in running (the "payments" service, which
+# "make up" starts). PHPUnit uses its own database, app_test. payment-pool.sh starts PHP, nginx
+# and a stand-in of its own, with the database app_pool_loadtest, and removes them afterwards.
 test:
 	bash docker/tests/app-secret.sh
+	bash docker/tests/payment-pool.sh
 	$(CONSOLE) doctrine:database:create --env=test --if-not-exists
 	$(CONSOLE) doctrine:migrations:migrate --env=test --no-interaction --allow-no-migration
 	docker compose exec app php bin/phpunit
 
 # Needs "make up" first. Empties and uses its own database, app_loadtest, and puts
 # the normal stack back afterwards. Exits with an error if a k6 threshold, the
-# counter check or the payments check fails.
+# counter check or the payments check fails, or if PostgreSQL refused a
+# connection attempt.
 RUNNERS ?= 5000
 SPOTS ?= 500
 ARRIVAL_SECONDS ?= 60
@@ -46,9 +50,10 @@ ARRIVAL_SECONDS ?= 60
 PAY ?= 0
 TOKEN ?= tok_ok
 THINK_SECONDS ?= 30
-# Load test tuning. The normal stack's values: WORKERS=20 MAX_CONNECTIONS=100.
+# Load test tuning. The normal stack's values: WORKERS=20 MAX_CONNECTIONS=100. WORKERS doesn't
+# change the 30 payment workers.
 WORKERS ?= 60
-MAX_CONNECTIONS ?= 150
+MAX_CONNECTIONS ?= 200
 
 loadtest: backend/.env.local
 	RUNNERS=$(RUNNERS) SPOTS=$(SPOTS) ARRIVAL_SECONDS=$(ARRIVAL_SECONDS) WORKERS=$(WORKERS) MAX_CONNECTIONS=$(MAX_CONNECTIONS) PAY=$(PAY) TOKEN=$(TOKEN) THINK_SECONDS=$(THINK_SECONDS) bash loadtest/run.sh

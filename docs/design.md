@@ -27,6 +27,8 @@ PostgreSQL · all data and to-dos\
 Payment stand-in · can be slow or fail\
 Email catcher · shows emails locally
 
+PHP-FPM, which runs the web app, has two pools of worker processes, and each worker handles one request at a time. The `payments` pool has 30 for `/orders/{id}/payments`, with or without `/index.php` in front, and the `www` pool has 20 for everything else. nginx chooses the pool by the URL. A slow provider keeps payment workers waiting, not those that serve event pages and holds (D-36).
+
 Everything runs in Docker containers on one computer and starts with one command (NFR-15). Version 1 has no cache or separate message queue; either is added only if a load test shows the need.
 
 ## Modules
@@ -100,7 +102,7 @@ A registration takes three short transactions, with the slow payment call betwee
 
 1. **Hold a spot.** Create the order and the hold, then add 1 to `spots_taken`. If the counter doesn’t change, roll back and answer “sold out”. Before this, the runner’s own overdue hold is expired in a separate transaction: releasing one distance and taking another in the same transaction would lock two `distances` rows, which can deadlock.
 2. **Start the payment.** Save the participant and when they accepted the waiver, and save a `pending` payment with its request key together with a `pending` registration. The unique index refuses a person who already has one for this distance, before anyone is charged (D-24). No payment starts after the hold’s 10 minutes.
-3. **Call the provider.** Send the same request key, through the `PaymentProvider` interface, to the payment stand-in (D-23). No transaction is open and no rows are locked.
+3. **Call the provider.** Send the same request key, through the `PaymentProvider` interface, to the payment stand-in (D-23). No transaction is open and no rows are locked. The session was closed before step 2, so a request waiting here holds one database connection, not two (D-37).
 4. **Finish.** Mark the payment `paid`, the hold `used` and the registration `confirmed`, and add the confirmation email to `outbox_emails`. If the payment fails, or is refunded because the race sold out, the `pending` registration is deleted instead.
 
 The counter update that takes a spot:
@@ -260,6 +262,11 @@ The body of `POST /orders/{id}/payments`:
 | The key belongs to another order’s payment | 409 `key_reused` |
 | Missing or invalid header or body | 422 `invalid_request` |
 | The order doesn’t exist, or is another runner’s | 404 `not_found` |
+| nginx got no answer from PHP, which failed or took over 60 seconds | 502 or 504 `payment_result_unknown` |
+
+nginx sends the 502 and the 504 itself, so the runner **may have been charged**, or may still be: after a 504 the request waits in PHP-FPM’s queue and is processed later. Retry with the same `Idempotency-Key`: that never charges twice, and returns the real result once there is one.
+
+The hold’s 10 minutes are checked when PHP starts the payment, not when the runner clicks. A payment that queues past the end of its hold gets `hold_not_active`, and isn’t charged. PHP also checks the sign-in when it takes the payment from the queue: if the runner signed out before that, the payment gets 401 and isn’t charged.
 
 A key that was used before gets the answer of its own payment. A new key on an order with a pending or paid payment gets that payment’s answer, even after the hold has ended. Neither calls the provider again. Only after a failed payment does a new key start another one.
 
@@ -279,6 +286,7 @@ So for another distance, `registration_closed` wins over `hold_exists`, and `hol
 - Sign-in uses a session cookie that scripts can’t read, with sessions stored in PostgreSQL so several copies of the app can share them.
 - A session ends after 2 hours without a signed-in request. Each request that reads the signed-in user starts the 2 hours again; requests that don’t (such as the health check) leave it alone. There is no limit on total age. An expired session is rejected at once, though its row is only deleted later, by PHP’s occasional clean-up. Signing in gives the session a new ID, and changing the password signs the account out.
 - Web requests reuse their PHP worker’s database connection (D-18). Nothing may leave a `SET` setting or an advisory lock on it, because the next request would inherit it.
+- The session has a database connection of its own. The payment request saves and closes the session before it starts the payment, and Symfony doesn’t write it again with the response, so a runner who signs out while paying stays signed out. Its answer carries no session cookie, so it can’t replace the cookie of a newer sign-in (D-37).
 - Sign-in attempts are limited with Symfony’s `login_throttling` (NFR-16, D-15). Each attempt is counted before the password is checked and, if it succeeds, given back; success also clears the count for that email and address. So sign-ins still in progress count: more than 5 at once for one account, or more than 25 minus the attempts already counted for one address, are refused. Attempts refused by the email limit also count against the address. The windows are a fixed minute, so up to twice a limit can pass around an edge. A lock per counter keeps parallel attempts from overwriting each other; it is taken on a connection of its own, which closes with the request. The counters are keyed by a hash made with `APP_SECRET`, so no email or address is stored.
 - Every organizer query filters by the signed-in organizer, and every order query by the signed-in runner (NFR-10).
 - The payment stand-in, a small program of our own in its own container with its own SQLite data (D-23), uses made-up test tokens, so no card number ever reaches the app (NFR-11).
@@ -297,7 +305,7 @@ Each request gets an ID that appears in every log line it causes, as `extra.requ
 
 k6 simulates the rush on the same computer: 5,000 signed-in runners compete for 500 spots within 60 seconds. `make loadtest` runs it, and the results are in `loadtest/results/`. With `PAY=1`, the runners who get a spot also pay for it (AT-1). `make crashtest` kills the app and both workers during such a rush, and checks that every payment is still settled (AT-5).
 
-- It runs in its own environment, `loadtest` (`compose.loadtest.yaml`): like production (debug off, compiled cache), with the database `app_loadtest` and the cheapest password hashing. It uses 60 PHP workers and `max_connections=150`, where the normal stack has 20 and 100 (`WORKERS` and `MAX_CONNECTIONS` override this), and puts the normal stack back afterwards.
+- It runs in its own environment, `loadtest` (`compose.loadtest.yaml`): like production (debug off, compiled cache), with the database `app_loadtest` and the cheapest password hashing. It gives the `www` pool 60 workers and PostgreSQL `max_connections=200`, where the normal stack has 20 and 100 (`WORKERS` and `MAX_CONNECTIONS` override this), and puts the normal stack back afterwards. The `payments` pool has 30 workers in both.
 - Each run has a payment stand-in and an email catcher of its own, which start empty, like the database. So no refund can be refused because the stand-in has forgotten its charge, and the development ones keep their data.
 - `app:loadtest:prepare` empties that database, creates one event and the runners, and signs them in beforehand, because hashing thousands of passwords would hide the behaviour being measured. It refuses to run in any other environment.
 - It signs in 20 at a time. More than 25 in progress from one address, fewer if some have just failed, would be refused (NFR-16); the limits stay at their defaults.
@@ -313,14 +321,34 @@ k6 simulates the rush on the same computer: 5,000 signed-in runners compete for 
 | Risk | Sign to watch for | Likely response |
 | --- | --- | --- |
 | Runners queue for the counter row | Lock waits grow during the rush | One row per spot, or a waiting room |
-| Slow payments use up all PHP workers. Measured on Jan 1, 2027: with 20 workers and a provider that takes 2 seconds, about 85% of event page and hold requests took over 1 second, so NFR-5 is missed. Not solved yet: D-36 plans the fix | Hold requests slow down while the database is idle | A separate PHP-FPM pool for payments, in a follow-up plan (D-36) |
-| Too many database connections; each PHP worker keeps one open even when idle (D-18) | Connection errors | Limit PHP workers or add a connection pooler. Not in transaction mode (such as PgBouncer’s) while the sign-in limiter uses `pg_advisory_lock`: the lock belongs to the database session, so it can be left held and hang sign-ins (D-15) |
+| A slow provider makes payments queue for their 30 PHP workers. They no longer take the workers of event pages and holds (D-36). Measured on Jan 2, 2027, with a 2-second provider: longest payment 5.5 to 5.7 seconds. A provider slower than the app waits is worse (see below) | Payment requests take over 10 seconds, or payments stay `pending` | For unsettled payments, run several copies of `app:worker:external` (`follow-ups.md`). For long queues, revisit D-36 |
+| Too many database connections; each of the 50 PHP workers keeps one open even when idle (D-18). The peak in the load test was 55 of 100, but it had no sign-ins, because the runners are signed in beforehand. A sign-in uses a third connection. Calculated, not measured: with every worker busy at once, 20 × 3 + 30 × 2 + 2 background workers = 122, more than 100. At the limit, a request that needs a new connection fails with 500, and nobody is wrongly charged | Connection errors | Limit PHP workers or add a connection pooler. Not in transaction mode (such as PgBouncer’s) while the sign-in limiter uses `pg_advisory_lock`: the lock belongs to the database session, so it can be left held and hang sign-ins (D-15) |
 | The counter drifts from the real rows | The counter check logs a difference | Fix the cause, then correct the counter |
 | The event page is read far more than it changes | Browse requests dominate database time | Cache it for a few seconds; the counter still decides who gets a spot |
 | Response time hints whether an email has an account: an unknown email is answered faster than a wrong password | Timing many sign-ins separates the two | Check a dummy password hash when the email is unknown. Handle later |
 | Signup reveals whether an email has an account (409 `email_taken`), and `POST /accounts` has no rate limit while hashing a password on every request (about 0.28 s of CPU), so an anonymous client could use up the CPU and the PHP workers | Many signup requests; CPU and PHP workers busy | Limit it before any public demo |
 | Names with invisible characters, such as a zero-width space, pass the duplicate check | Two registrations that look the same | Remove format characters before comparing |
 | The external worker runs one job at a time, so slow emails delay settling payments and refunds. Measured on Jan 1, 2027: a round of 500 emails takes 22 seconds, even with the email catcher on the same computer | The waiting work grows while the mail server is slow | Limit how long a round may take, or give email its own process. Neither for now (D-35) |
+
+### A provider slower than 5 seconds
+
+The app stops waiting after 5 seconds.
+
+**Payments queue.** 30 workers then finish 6 payments a second. In the load test's rush, the simulated longest wait is about 55 seconds, just inside nginx's 60, so a few runners could get a 504. In one run on Jan 2, 2027, payment requests took up to 54 seconds, with no 504. If everyone pays at once, the simulation gives about 79 seconds, and about 140 of 500 get the 504.
+
+**Unanswered payments wait for the worker.** They stay `pending`, although most were charged. One external worker settles them, one call at a time, and a round ends after 3 unanswered calls in a row (D-28). This table is a **simulation** of 500 pending payments:
+
+| The provider, when asked to close a payment | Settled | Past the end of their hold |
+| --- | --- | --- |
+| Answers at once | All, within about 2 minutes | 0 |
+| Takes 2 seconds | All, after about 18 minutes | About 180 |
+| Takes just under 5 seconds | All, after about 42 minutes | About 365 |
+| Gives no answer half of the time | All, after almost 2 hours | About 450 |
+| Never answers in time | None. Each round stops after 3 calls, until the provider recovers | All 500 |
+
+Only the first case has been measured, in the run above: every payment was settled, the longest 61 seconds after it started. NFR-3 allows 5 minutes, so only that case meets it.
+
+**What runners see.** A hold with a pending payment ends 12 minutes after it began at the latest: its 10 minutes and 2 more (D-25). Then its spot can be sold to someone else. When the payment is settled at last, a runner who was charged is registered if a spot is left, and **refunded if it was resold** (SYS-4). Until then they see “We’re confirming your payment”. While the provider doesn't answer, refunds wait too. The pool doesn't cause this and doesn't solve it.
 
 ## Diagrams in text form
 

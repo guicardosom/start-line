@@ -29,6 +29,13 @@ restore() {
 }
 trap restore EXIT
 
+# Saves what PostgreSQL logged since the rush began in db.log, and prints how many of those lines
+# report a refused connection attempt. The sampler can't see them: they are too short-lived.
+count_refused() {
+  compose logs --no-log-prefix --since "$started" db > "$OUT/db.log" 2>&1 || return 1
+  grep -cE 'too many clients already|remaining connection slots' "$OUT/db.log" || true
+}
+
 switch_to_loadtest_stack
 prepare_data
 check_settings
@@ -70,6 +77,10 @@ sampler_alive=yes
 kill -0 "$sampler" 2> /dev/null || sampler_alive=no
 resource_sampler_alive=yes
 kill -0 "$resource_sampler" 2> /dev/null || resource_sampler_alive=no
+# Counted here, before anything that needs a new connection: if every connection is still taken,
+# "lock-waits.sh stop" below is refused and the script ends.
+refused=$(count_refused)
+echo "refused connection attempts by the end of the rush: $refused"
 docker rm -f "$SAMPLER_CONTAINER" > /dev/null 2>&1 || true
 wait "$resource_sampler" 2> /dev/null || true
 resource_sampler=''
@@ -95,6 +106,7 @@ compose logs --no-log-prefix --since "$started" nginx > "$OUT/nginx.log" 2>&1
 compose logs --no-log-prefix --since "$started" app > "$OUT/app.log" 2>&1
 {
   echo "PHP-FPM workers: $workers"
+  echo "PHP-FPM payment workers: $payment_workers"
   echo "max_connections: $max_connections"
   awk -F'|' '$2 ~ /^[0-9]+$/ { n++; if ($2 > locks) locks = $2; if ($3 > conns) conns = $3 }
     END { printf "peak connections: %d\npeak lock waits: %d\nsamples: %d\n", conns, locks, n }' "$OUT/lock-waits.txt"
@@ -165,7 +177,12 @@ console app:counter:check | tee "$OUT/counter-check.txt" || check_status=$?
 compose logs --no-log-prefix --since "$started" worker worker-external > "$OUT/workers.log" 2>&1
 payments_check_status=0
 console app:payments:check | tee "$OUT/payments-check.txt" || payments_check_status=$?
+# Counted again, for refusals while late payments were settled and checked. A refused check
+# doesn't end the script before this: each one above is followed by "||", which also turns
+# "set -e" off inside check_payments.
+refused=$(count_refused)
+echo "refused connection attempts: $refused" | tee -a "$OUT/summary.txt"
 echo "counter check exit code: $check_status, payments check exit code: $payments_check_status, k6 exit code: $k6_status" | tee -a "$OUT/summary.txt"
 echo "Results are in $OUT"
 
-[ "$k6_status" = 0 ] && [ "$check_status" = 0 ] && [ "$payments_check_status" = 0 ] && [ "$pay_status" = 0 ] && [ "$sampler_alive" = yes ] && [ "$resource_sampler_alive" = yes ]
+[ "$k6_status" = 0 ] && [ "$check_status" = 0 ] && [ "$payments_check_status" = 0 ] && [ "$pay_status" = 0 ] && [ "$sampler_alive" = yes ] && [ "$resource_sampler_alive" = yes ] && [ "$refused" = 0 ]

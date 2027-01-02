@@ -6,6 +6,7 @@ use App\Accounts\AccountUser;
 use App\Shared\JsonRequest;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Session\SessionUtils;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 use Symfony\Component\Routing\Attribute\Route;
@@ -27,6 +28,12 @@ final class PaymentController
      *
      * Security: The account always comes from the session, never from the body.
      *
+     * The session is closed before the payment starts, so nothing after that point may use
+     * it (D-37).
+     *
+     * @see \App\Tests\Registration\PaymentSessionTest::testSigningOutWhilePayingStaysSignedOut()
+     * @see \App\Tests\Registration\PaymentSessionTest::testSigningInAgainWhilePayingKeepsTheNewSession()
+     *
      * @return JsonResponse 200 when registered, 202 while the result is unknown, 402
      *                      payment_failed, or 409 refunded, hold_not_active,
      *                      already_registered, registration_in_progress or key_reused.
@@ -47,6 +54,19 @@ final class PaymentController
         if (1 !== preg_match('/\A[A-Za-z0-9-]{16,64}\z/', $requestKey) || null === $participant || !\is_string($token) || '' === $token) {
             throw new UnprocessableEntityHttpException();
         }
+
+        // A payment can wait seconds for the provider, and the session has a database connection
+        // of its own. Closing it here also extends the sign-in by 2 hours, as on every request.
+        $session = $request->getSession();
+        $session->save();
+        // PHP queued a session cookie when the session started, and Symfony takes it out of the
+        // answer only while the session is open. Left in, this late answer would replace the
+        // cookie of a newer sign-in. popSessionCookie() is internal to Symfony (D-37).
+        SessionUtils::popSessionCookie($session->getName(), $session->getId());
+        // Symfony would write the signed-in user to the session again with the response. If the
+        // runner signed out meanwhile, that would make a new session and sign them back in. It
+        // skips the write without this attribute, which is internal to Symfony (D-37).
+        $request->attributes->remove('_security_firewall_run');
 
         $result = $this->checkout->pay($user->id, $id, $participant, $requestKey, $token);
 

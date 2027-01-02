@@ -30,8 +30,8 @@ const holdsCreated = new Counter('holds_created');
 const soldOut = new Counter('sold_out');
 const paymentsConfirmed = new Counter('payments_confirmed');
 const paymentsPending = new Counter('payments_pending');
-// k6 prints a tagged request time only if it has a threshold, and payments have none: how
-// long they take is up to the provider. "true" formats the values as times.
+// A metric of its own, because k6 prints a tagged request time only if it has a threshold,
+// and payments don't always have one. "true" formats the values as times.
 const paymentDuration = new Trend('payment_duration', true);
 
 // 409 "sold out" is a normal answer, not a failed request.
@@ -64,6 +64,12 @@ export const options = {
     dropped_iterations: ['count==0'],
   },
 };
+
+// NFR-17 is about runners who take up to 30 seconds over the form. With less, the payments
+// arrive closer together, and it doesn't apply.
+if (PAY && THINK_SECONDS >= 30) {
+  options.thresholds.payment_duration = ['max<10000'];
+}
 
 // Both run once, around the rush; run.sh uses the times.
 export function setup() {

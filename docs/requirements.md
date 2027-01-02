@@ -114,6 +114,7 @@ Correctness comes before speed: NFR-1 to NFR-3 allow no exceptions, while the pe
 | NFR-14 | Maintainability | Each module owns its tables, and other modules use its interface rather than querying them |
 | NFR-15 | Setup | The whole system starts locally with one command |
 | NFR-16 | Sign-in abuse | In a 1-minute window, at most 5 attempts for one email from one address and 25 for one address across all emails; further attempts get 429 `too_many_attempts`. Attempts refused by the email limit still count against the address, so 5 wrong passwords and 20 retries block the whole address. A successful sign-in clears the email’s count and gives back its own place in the address count, but counts while it is in progress: more than 5 at once for one account, or more at once than 25 minus the attempts already counted for the address, and the extra ones are refused. The windows are fixed, so up to twice a limit can pass around the edge between two |
+| NFR-17 | Payment time | During the rush in NFR-4, when runners take up to 30 seconds to fill in the form and the provider answers in 2 seconds, every payment request is answered within 10 seconds |
 
 Speed results describe the computer they ran on. They are useful for comparing one version with the next, not for claiming production capacity.
 
@@ -140,7 +141,7 @@ Version 1 passes when all seven scenarios give the expected result.
 
 | ID | Scenario | Expected result | Proves |
 | --- | --- | --- | --- |
-| AT-1 | 5,000 runners compete for 500 spots, and everyone who gets a hold pays | Exactly 500 confirmed; everyone else sees “sold out”; latency and error targets met | RUN-3, NFR-1, NFR-4 to NFR-6 |
+| AT-1 | 5,000 runners compete for 500 spots, and everyone who gets a hold pays | Exactly 500 confirmed; everyone else sees “sold out”; latency and error targets met | RUN-3, NFR-1, NFR-4 to NFR-6, NFR-17 |
 | AT-2 | The same payment request is sent 5 times at once | One charge and one registration | NFR-2 |
 | AT-3 | 200 of 500 holders abandon checkout | Their 200 spots return on time and other runners can take them | SYS-3, NFR-7 |
 | AT-4 | A payment succeeds after its hold expired, once with a spot left and once without | Confirmed in the first case, refunded in the second | SYS-4, NFR-3 |

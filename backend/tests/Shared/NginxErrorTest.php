@@ -2,6 +2,7 @@
 
 namespace App\Tests\Shared;
 
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\HttpClient;
 
@@ -11,9 +12,12 @@ use Symfony\Component\HttpClient\HttpClient;
  */
 final class NginxErrorTest extends TestCase
 {
-    public function testABodyTooLargeForNginxGetsAJsonError(): void
+    #[TestWith(['/accounts'])]
+    // The payment URL has a location of its own in nginx, with its own error pages.
+    #[TestWith(['/orders/1/payments'])]
+    public function testABodyTooLargeForNginxGetsAJsonError(string $path): void
     {
-        $response = HttpClient::create()->request('POST', 'http://nginx/accounts', [
+        $response = HttpClient::create()->request('POST', 'http://nginx'.$path, [
             'headers' => ['Content-Type' => 'application/json'],
             'body' => str_repeat('a', 2_000_000),
         ]);

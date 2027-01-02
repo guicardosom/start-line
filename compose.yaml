@@ -79,7 +79,9 @@ services:
     command: ["php", "-d", "display_errors=0", "-d", "zend.exception_ignore_args=1", "-S", "0.0.0.0:8080", "/stand-in/index.php"]
     environment:
       # The built-in server answers one request at a time unless told to start more processes.
-      PHP_CLI_SERVER_WORKERS: "20"
+      # There must be more than the calls in progress at once, counting those the app has given
+      # up on: it waits 5 seconds and "tok_timeout" takes 8, so 30 workers that pay can have 48.
+      PHP_CLI_SERVER_WORKERS: "60"
     # As for the worker: stop on SIGTERM, with a tiny parent process as process 1.
     stop_signal: SIGTERM
     init: true

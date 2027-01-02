@@ -14,8 +14,9 @@ releasing a spot, hold expiry by a background worker, and a load test. So do pay
 for a spot, with a payment stand-in, and the confirmation email. Killing the app during
 a rush loses no payment.
 
-Known problem: when the payment provider takes 2 seconds to answer, the whole site is slow
-during a rush (see the results below).
+Known limit: when the payment provider takes longer to answer than the app waits (5 s),
+payments queue and are answered "pending". They are confirmed later if the provider can still
+settle them quickly; otherwise some runners may be refunded (see the results below).
 
 Not built yet: the organizer API and the React front end. There is no API for creating
 events yet, so a fresh install has none.
@@ -55,13 +56,18 @@ the database also keeps the counter between 0 and the capacity.
 | --- | --- | --- | --- | --- |
 | 60 s (the requirement), nobody pays | 4 ms | 11 to 12 ms | 0% | 500 |
 | 60 s, winners pay, provider answers at once | 4 ms | 12 ms | 0% | 500, all confirmed |
-| 60 s, winners pay, provider takes 2 s | **18 to 18.5 s** | **17 to 18.5 s** | 0% | 500, all confirmed |
+| 60 s, winners pay, provider takes 2 s | 4 ms | 12 to 13 ms | 0% | 500, all confirmed |
 | 5 s (stress), nobody pays | 2.2 to 2.5 s | 2.7 to 2.9 s | 0% | 500 |
 
-- **A slow provider misses the target by far.** Each payment keeps one of the 20 PHP
-  workers waiting for 2 seconds, and everyone else queues for the rest. No money or spot is
-  lost. This isn't solved yet ([D-36](docs/decisions.md)).
-- **The 5 s rush misses it too:** the machine runs out of CPU. Keeping database connections
+- **A 2 s provider no longer slows the site.** Payments have 30 PHP workers of their own
+  ([D-36](docs/decisions.md)). When they shared 20 with everything else, the p95 of the event
+  page was about 18 s. The longest payment now takes 5.5 to 5.7 s, within the limit of 10. The
+  price is database connections: a peak of 54 or 55 of 100, up from 42.
+- **A provider slower than 5 s still hurts payments.** In one run, payment requests took up to
+  54 s and were answered "pending". All 500 were confirmed afterwards. In a simulation, a
+  provider that is also slow to settle them costs some runners their spot, with a refund
+  ([risks](docs/design.md#a-provider-slower-than-5-seconds)).
+- **The 5 s rush misses the target:** the machine runs out of CPU. Keeping database connections
   between requests ([D-18](docs/decisions.md)) brought holds in that rush down from about
   7.6 s.
 - **A crash loses no payment.** The app and both workers were killed 10 seconds into a rush
@@ -69,9 +75,10 @@ the database also keeps the counter between 0 and the capacity.
   registration.
 
 Everything ran on one computer that also ran the load generator, with runners signed in
-beforehand. The 60 s runs used 20 PHP workers (Jan 1, 2027) and the 5 s runs 60 (Dec 29,
-2026). These numbers compare versions of this project and don't show production capacity.
-Details are in [the payment results](loadtest/results/2027-01-01-payments.md) and
+beforehand. The 60 s runs used 20 PHP workers (Jan 1, 2027), and the 2 s provider row 30 more
+for payments (Jan 2). The 5 s runs used 60 (Dec 29, 2026). These numbers compare versions of
+this project and don't show production capacity. Details are in [the payment results](loadtest/results/2027-01-01-payments.md),
+[the payment pool results](loadtest/results/2027-01-02-payment-pool.md) and
 [the 5 s results](loadtest/results/2026-12-29-persistent-connections.md).
 
 ## Stack

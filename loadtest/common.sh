@@ -2,9 +2,10 @@
 # It is "sourced", which runs it inside the calling script, so these functions and
 # the "export" end up there.
 
-# PHP-FPM workers and max_connections; compose.loadtest.yaml and fpm-loadtest.conf read
-# them, and check_settings checks them. The normal stack has 20 and 100.
-export LOADTEST_WORKERS="${WORKERS:-60}" LOADTEST_MAX_CONNECTIONS="${MAX_CONNECTIONS:-150}"
+# PHP-FPM workers in the "www" pool and max_connections; compose.loadtest.yaml and
+# fpm-loadtest.conf read them, and check_settings checks them. The normal stack has 20 and 100.
+# The "payments" pool has 30 workers in both (docker/php/fpm-pool.conf).
+export LOADTEST_WORKERS="${WORKERS:-60}" LOADTEST_MAX_CONNECTIONS="${MAX_CONNECTIONS:-200}"
 
 compose() { docker compose -f compose.yaml -f compose.loadtest.yaml "$@"; }
 sql() { compose exec -T db psql -U app -d app_loadtest -Atq -v ON_ERROR_STOP=1 -c "$1"; }
@@ -40,18 +41,22 @@ prepare_data() {
 
 check_settings() {
   echo "--- Checking what is really running"
-  workers=$(compose exec -T app sh -c 'for f in /proc/[0-9]*/cmdline; do tr "\0" " " < "$f"; echo; done 2> /dev/null' | grep -c '^php-fpm: pool www' || true)
+  local processes
+  processes=$(compose exec -T app sh -c 'for f in /proc/[0-9]*/cmdline; do tr "\0" " " < "$f"; echo; done 2> /dev/null')
+  workers=$(grep -c '^php-fpm: pool www' <<< "$processes" || true)
+  payment_workers=$(grep -c '^php-fpm: pool payments' <<< "$processes" || true)
   max_connections=$(sql 'SHOW max_connections')
   {
     echo "PHP-FPM workers: $workers"
+    echo "PHP-FPM payment workers: $payment_workers"
     echo "max_connections: $max_connections"
     console about | grep -E '^ +(Environment|Debug) '
     for service in app worker worker-external; do
       echo "$service database: $(compose exec -T "$service" php bin/console dbal:run-sql 'SELECT current_database() AS db' | grep _ | tr -d ' ')"
     done
   } | tee "$OUT/settings.txt"
-  if [ "$workers" != "$LOADTEST_WORKERS" ] || [ "$max_connections" != "$LOADTEST_MAX_CONNECTIONS" ]; then
-    echo "Expected $LOADTEST_WORKERS workers and max_connections=$LOADTEST_MAX_CONNECTIONS." >&2
+  if [ "$workers" != "$LOADTEST_WORKERS" ] || [ "$payment_workers" != 30 ] || [ "$max_connections" != "$LOADTEST_MAX_CONNECTIONS" ]; then
+    echo "Expected $LOADTEST_WORKERS workers, 30 payment workers and max_connections=$LOADTEST_MAX_CONNECTIONS." >&2
     exit 1
   fi
 }
