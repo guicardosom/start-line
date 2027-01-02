@@ -1,23 +1,20 @@
 #!/usr/bin/env bash
 # "make loadtest": switch to the load test stack, prepare known data, run the
-# rush while sampling the database, CPU and memory, check the counter, and put the
-# normal stack back, also when something fails.
+# rush while sampling the database, CPU and memory, check the counter and the payments,
+# and put the normal stack back, also when something fails.
 # Everything a run produces goes to loadtest/out/<run>/.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 export RUNNERS="${RUNNERS:-5000}" SPOTS="${SPOTS:-500}" ARRIVAL_SECONDS="${ARRIVAL_SECONDS:-60}"
-# PHP-FPM workers and max_connections for this run; compose.loadtest.yaml and
-# fpm-loadtest.conf read them, and they are checked below. The normal stack has
-# 20 and 100.
-export LOADTEST_WORKERS="${WORKERS:-60}" LOADTEST_MAX_CONNECTIONS="${MAX_CONNECTIONS:-150}"
+# PAY=1: runners who get a spot wait up to THINK_SECONDS and pay with TOKEN, which picks how
+# the payment stand-in behaves (stand-ins/payments/index.php).
+export PAY="${PAY:-0}" TOKEN="${TOKEN:-tok_ok}" THINK_SECONDS="${THINK_SECONDS:-30}"
+source loadtest/common.sh
 
 OUT="loadtest/out/$(date +%Y%m%d-%H%M%S)-runners$RUNNERS-seconds$ARRIVAL_SECONDS-workers$LOADTEST_WORKERS"
+if [ "$PAY" = 1 ]; then OUT="$OUT-$TOKEN-think$THINK_SECONDS"; fi
 mkdir -p "$OUT"
-
-compose() { docker compose -f compose.yaml -f compose.loadtest.yaml "$@"; }
-sql() { compose exec -T db psql -U app -d app_loadtest -Atq -v ON_ERROR_STOP=1 -c "$1"; }
-console() { compose exec -T app php bin/console "$@"; }
 
 sampler=''
 resource_sampler=''
@@ -27,42 +24,14 @@ restore() {
   trap - EXIT
   if [ -n "$resource_sampler" ]; then docker rm -f "$SAMPLER_CONTAINER" > /dev/null 2>&1 || true; fi
   if [ -n "$sampler" ]; then bash loadtest/lock-waits.sh stop || true; fi
-  echo "--- Restoring the normal stack"
-  if ! docker compose up -d --wait; then
-    echo "Could not restore the normal stack. Run: make up" >&2
-    status=1
-  fi
+  restore_normal_stack || status=1
   exit "$status"
 }
 trap restore EXIT
 
-echo "--- Switching to the load test stack"
-compose stop worker
-compose up -d --wait db
-# Debug is off, so Symfony never notices changed code: rebuild the cache first.
-compose run --rm --no-deps app php bin/console cache:clear
-compose run --rm app php bin/console doctrine:database:create --if-not-exists
-compose run --rm app php bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration
-compose up -d --wait db app nginx worker
-sql 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements'
-
-echo "--- Preparing the data"
-console app:loadtest:prepare --runners="$RUNNERS" --spots="$SPOTS" | tee "$OUT/prepare.txt"
-
-echo "--- Checking what is really running"
-workers=$(compose exec -T app sh -c 'for f in /proc/[0-9]*/cmdline; do tr "\0" " " < "$f"; echo; done 2> /dev/null' | grep -c '^php-fpm: pool www' || true)
-max_connections=$(sql 'SHOW max_connections')
-{
-  echo "PHP-FPM workers: $workers"
-  echo "max_connections: $max_connections"
-  console about | grep -E '^ +(Environment|Debug) '
-  echo "app database:    $(console dbal:run-sql 'SELECT current_database() AS db' | grep _ | tr -d ' ')"
-  echo "worker database: $(compose exec -T worker php bin/console dbal:run-sql 'SELECT current_database() AS db' | grep _ | tr -d ' ')"
-} | tee "$OUT/settings.txt"
-if [ "$workers" != "$LOADTEST_WORKERS" ] || [ "$max_connections" != "$LOADTEST_MAX_CONNECTIONS" ]; then
-  echo "Expected $LOADTEST_WORKERS workers and max_connections=$LOADTEST_MAX_CONNECTIONS." >&2
-  exit 1
-fi
+switch_to_loadtest_stack
+prepare_data
+check_settings
 
 sql 'SELECT pg_stat_statements_reset()' > /dev/null
 # PHP opens new database connections on every request; this counts them.
@@ -79,7 +48,7 @@ until [ -s "$OUT/lock-waits.txt" ]; do
 done
 # CPU and memory, read from the cgroup files by a container that sees them all.
 containers=()
-for service in app db nginx worker; do
+for service in app db nginx worker worker-external payments-loadtest mail-loadtest; do
   containers+=("$service=$(compose ps -q --no-trunc "$service")")
 done
 docker run --rm -i --name "$SAMPLER_CONTAINER" --cgroupns=host --network none \
@@ -90,10 +59,10 @@ until [ -s "$OUT/resources.txt" ]; do
   sleep 0.2
 done
 
-echo "--- Rush: $RUNNERS runners in $ARRIVAL_SECONDS s for $SPOTS spots"
+echo "--- Rush: $RUNNERS runners in $ARRIVAL_SECONDS s for $SPOTS spots, PAY=$PAY TOKEN=$TOKEN THINK_SECONDS=$THINK_SECONDS"
 started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 k6_status=0
-compose run --rm -e RUNNERS -e SPOTS -e ARRIVAL_SECONDS k6 run --quiet \
+compose run --rm -e RUNNERS -e SPOTS -e ARRIVAL_SECONDS -e PAY -e TOKEN -e THINK_SECONDS k6 run --quiet \
   --summary-trend-stats='avg,med,p(90),p(95),p(99),max' /loadtest/rush.js 2>&1 | tee "$OUT/k6.txt" || k6_status=$?
 
 # A sampler that died during the rush would give a peak that is too low.
@@ -122,7 +91,7 @@ LIMIT 5;" | tee "$OUT/top-queries.txt"
 # Status codes nginx sent, and its own complaints (such as PHP-FPM not accepting).
 compose logs --no-log-prefix --since "$started" nginx > "$OUT/nginx.log" 2>&1
 # "|| true": grep fails when nothing matches, which must not end the script here.
-{ grep -oE '"(GET|POST) /(events|holds)[^"]*" [0-9]{3}' "$OUT/nginx.log" || true; } | awk '{print $1, $3}' | sed 's#/[0-9]*"##; s/"//g' | sort | uniq -c | tee "$OUT/status-codes.txt"
+{ grep -oE '"(GET|POST) /(events|holds|orders)[^"]*" [0-9]{3}' "$OUT/nginx.log" || true; } | awk '{print $1, $2, $3}' | sed -E 's#/[0-9]+#/{id}#; s/"//g' | sort | uniq -c | tee "$OUT/status-codes.txt"
 compose logs --no-log-prefix --since "$started" app > "$OUT/app.log" 2>&1
 {
   echo "PHP-FPM workers: $workers"
@@ -131,7 +100,7 @@ compose logs --no-log-prefix --since "$started" app > "$OUT/app.log" 2>&1
     END { printf "peak connections: %d\npeak lock waits: %d\nsamples: %d\n", conns, locks, n }' "$OUT/lock-waits.txt"
   echo "sampler running until the end: $sampler_alive"
   echo "resource sampler running until the end: $resource_sampler_alive"
-  # Includes the few connections of this script and of the worker.
+  # Includes the connections of this script and of the two workers.
   echo "database connections opened during the rush: $(($(sql "$sessions_query") - sessions_before))"
   echo "time spent running statements: $(sql "SELECT
       round(sum(total_exec_time))
@@ -158,9 +127,40 @@ rush_end=$(sed -n 's/.*rush-end \([0-9]*\).*/\1/p' "$OUT/k6.txt" | head -1)
   grep -E '^ +(iterations|dropped_iterations|vus|vus_max|http_reqs)\.' "$OUT/k6.txt"
 } | tee "$OUT/resources-summary.txt" || true # a k6 that crashed must not skip the counter check
 
+# Returns 1 if a payment is still pending or a spot has no confirmed registration.
+check_payments() {
+  local failed=0 confirmed expected=$((RUNNERS < SPOTS ? RUNNERS : SPOTS))
+  # k6 only sees the payments answered at once. An unanswered one is settled later.
+  wait_for_pending_work || failed=1
+  confirmed=$(count_rows registrations confirmed)
+  echo "confirmed registrations: $confirmed of $expected"
+  [ "$confirmed" = "$expected" ] || failed=1
+  echo "charges at the stand-in: $(stand_in_total charges), refunds: $(stand_in_total refunds)"
+  sql "SELECT
+      'payments paid=' || count(*) FILTER (WHERE status = 'paid')
+      || ' failed=' || count(*) FILTER (WHERE status = 'failed')
+      || ', longest until finished: ' || round(extract(epoch FROM max(finished_at - created_at)), 1) || ' s'
+  FROM payments;"
+  sql "SELECT
+      'emails sent=' || count(*) FILTER (WHERE status = 'sent')
+      || ' refused=' || count(*) FILTER (WHERE status = 'refused')
+      || ', longest until sent: ' || coalesce(round(extract(epoch FROM max(sent_at - created_at)), 1), 0) || ' s'
+  FROM outbox_emails;"
+  return "$failed"
+}
+
+pay_status=0
+if [ "$PAY" = 1 ]; then
+  echo "--- Payments"
+  check_payments | tee "$OUT/payments.txt" || pay_status=1
+fi
+
 check_status=0
 console app:counter:check | tee "$OUT/counter-check.txt" || check_status=$?
-echo "counter check exit code: $check_status, k6 exit code: $k6_status" | tee -a "$OUT/summary.txt"
+compose logs --no-log-prefix --since "$started" worker worker-external > "$OUT/workers.log" 2>&1
+payments_check_status=0
+console app:payments:check | tee "$OUT/payments-check.txt" || payments_check_status=$?
+echo "counter check exit code: $check_status, payments check exit code: $payments_check_status, k6 exit code: $k6_status" | tee -a "$OUT/summary.txt"
 echo "Results are in $OUT"
 
-[ "$k6_status" = 0 ] && [ "$check_status" = 0 ] && [ "$sampler_alive" = yes ] && [ "$resource_sampler_alive" = yes ]
+[ "$k6_status" = 0 ] && [ "$check_status" = 0 ] && [ "$payments_check_status" = 0 ] && [ "$pay_status" = 0 ] && [ "$sampler_alive" = yes ] && [ "$resource_sampler_alive" = yes ]

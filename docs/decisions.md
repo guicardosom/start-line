@@ -250,6 +250,8 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 
 **Revisit when:** slow payment calls use up the PHP workers. The calls could then move to the worker.
 
+**Measured on Jan 1, 2027:** slow payment calls do use up the PHP workers. With 20 workers and a provider that answers after 2 seconds, the 95th percentile during the rush was about 18 seconds for the event page and 17 to 18 seconds for holds, against the 1 second of NFR-5. With a provider that answers at once, it was about 4 and 12 milliseconds. No request failed, and all 500 payments ended in a confirmed registration. See `loadtest/results/2027-01-01-payments.md`.
+
 ### D-8: Finish leftover work in a background worker
 
 **Decision:** a second process runs the same code to expire holds, settle payments, send refunds and send emails. Its work list is the database.

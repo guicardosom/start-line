@@ -294,14 +294,15 @@ Each request gets an ID that appears in every log line it causes, as `extra.requ
 
 ## Load testing
 
-k6 simulates the rush on the same computer: 5,000 signed-in runners compete for 500 spots within 60 seconds. `make loadtest` runs it, and the results are in `loadtest/results/`.
+k6 simulates the rush on the same computer: 5,000 signed-in runners compete for 500 spots within 60 seconds. `make loadtest` runs it, and the results are in `loadtest/results/`. With `PAY=1`, the runners who get a spot also pay for it (AT-1). `make crashtest` kills the app and both workers during such a rush, and checks that every payment is still settled (AT-5).
 
 - It runs in its own environment, `loadtest` (`compose.loadtest.yaml`): like production (debug off, compiled cache), with the database `app_loadtest` and the cheapest password hashing. It uses 60 PHP workers and `max_connections=150`, where the normal stack has 20 and 100 (`WORKERS` and `MAX_CONNECTIONS` override this), and puts the normal stack back afterwards.
+- Each run has a payment stand-in and an email catcher of its own, which start empty, like the database. So no refund can be refused because the stand-in has forgotten its charge, and the development ones keep their data.
 - `app:loadtest:prepare` empties that database, creates one event and the runners, and signs them in beforehand, because hashing thousands of passwords would hide the behaviour being measured. It refuses to run in any other environment.
 - It signs in 20 at a time. More than 25 in progress from one address, fewer if some have just failed, would be refused (NFR-16); the limits stay at their defaults.
 
 1. Run the rush against the first version and record latency, errors and lock waits.
-2. Check the counter against the real rows after every run (NFR-1).
+2. Check the counter against the real rows after every run (NFR-1), and the payments against the registrations (NFR-3).
 3. Fix the largest bottleneck, one change at a time, and run it again.
 4. Repeat with one row per spot instead of the counter, and compare (D-6).
 5. Record each result in the decision log when it confirms or changes a decision.
@@ -311,14 +312,14 @@ k6 simulates the rush on the same computer: 5,000 signed-in runners compete for 
 | Risk | Sign to watch for | Likely response |
 | --- | --- | --- |
 | Runners queue for the counter row | Lock waits grow during the rush | One row per spot, or a waiting room |
-| Slow payments use up all PHP workers | Hold requests slow down while the database is idle | Move payment calls to the worker |
+| Slow payments use up all PHP workers. Measured on Jan 1, 2027: with 20 workers and a provider that takes 2 seconds, about 85% of event page and hold requests took over 1 second, so NFR-5 is missed. Not solved yet | Hold requests slow down while the database is idle | A separate PHP-FPM pool for payments, or moving the calls to the worker (D-7) |
 | Too many database connections; each PHP worker keeps one open even when idle (D-18) | Connection errors | Limit PHP workers or add a connection pooler. Not in transaction mode (such as PgBouncer’s) while the sign-in limiter uses `pg_advisory_lock`: the lock belongs to the database session, so it can be left held and hang sign-ins (D-15) |
 | The counter drifts from the real rows | The counter check logs a difference | Fix the cause, then correct the counter |
 | The event page is read far more than it changes | Browse requests dominate database time | Cache it for a few seconds; the counter still decides who gets a spot |
 | Response time hints whether an email has an account: an unknown email is answered faster than a wrong password | Timing many sign-ins separates the two | Check a dummy password hash when the email is unknown. Handle later |
 | Signup reveals whether an email has an account (409 `email_taken`), and `POST /accounts` has no rate limit while hashing a password on every request (about 0.28 s of CPU), so an anonymous client could use up the CPU and the PHP workers | Many signup requests; CPU and PHP workers busy | Limit it before any public demo |
 | Names with invisible characters, such as a zero-width space, pass the duplicate check | Two registrations that look the same | Remove format characters before comparing |
-| The external worker runs one job at a time, so slow emails delay settling payments and refunds | The waiting work grows while the mail server is slow | Limit how long a round may take, or give email its own process |
+| The external worker runs one job at a time, so slow emails delay settling payments and refunds. Measured on Jan 1, 2027: a round of 500 emails takes 22 seconds, even with the email catcher on the same computer | The waiting work grows while the mail server is slow | Limit how long a round may take, or give email its own process |
 
 ## Diagrams in text form
 

@@ -4,7 +4,7 @@ export HOST_GID := $(shell id -g)
 
 CONSOLE := docker compose exec app php bin/console
 
-.PHONY: up down migrate test loadtest
+.PHONY: up down migrate test loadtest crashtest
 
 # The last step: PHP-FPM sees code changes on the next request, the workers only after a restart.
 up: backend/.env.local
@@ -37,14 +37,24 @@ test:
 	docker compose exec app php bin/phpunit
 
 # Needs "make up" first. Empties and uses its own database, app_loadtest, and puts
-# the normal stack back afterwards. Exits with an error if a k6 threshold or the
-# counter check fails.
+# the normal stack back afterwards. Exits with an error if a k6 threshold, the
+# counter check or the payments check fails.
 RUNNERS ?= 5000
 SPOTS ?= 500
 ARRIVAL_SECONDS ?= 60
+# PAY=1 makes the runners who get a spot pay for it, within THINK_SECONDS.
+PAY ?= 0
+TOKEN ?= tok_ok
+THINK_SECONDS ?= 30
 # Load test tuning. The normal stack's values: WORKERS=20 MAX_CONNECTIONS=100.
 WORKERS ?= 60
 MAX_CONNECTIONS ?= 150
 
 loadtest: backend/.env.local
-	RUNNERS=$(RUNNERS) SPOTS=$(SPOTS) ARRIVAL_SECONDS=$(ARRIVAL_SECONDS) WORKERS=$(WORKERS) MAX_CONNECTIONS=$(MAX_CONNECTIONS) bash loadtest/run.sh
+	RUNNERS=$(RUNNERS) SPOTS=$(SPOTS) ARRIVAL_SECONDS=$(ARRIVAL_SECONDS) WORKERS=$(WORKERS) MAX_CONNECTIONS=$(MAX_CONNECTIONS) PAY=$(PAY) TOKEN=$(TOKEN) THINK_SECONDS=$(THINK_SECONDS) bash loadtest/run.sh
+
+# Needs "make up" first. Kills the app and both workers during a rush, and checks that every
+# payment is still settled (AT-5). The script has its own defaults; a value given on the
+# command line, such as "make crashtest RUNNERS=1000", reaches it through the environment.
+crashtest: backend/.env.local
+	bash loadtest/crash-test.sh

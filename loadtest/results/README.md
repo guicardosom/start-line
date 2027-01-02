@@ -8,19 +8,51 @@ make loadtest                    # 5,000 runners in 60 s for 500 spots
 make loadtest RUNNERS=200 SPOTS=20 ARRIVAL_SECONDS=5
 make loadtest ARRIVAL_SECONDS=5  # harder
 make loadtest WORKERS=20 MAX_CONNECTIONS=100   # without the load test tuning
+make loadtest PAY=1 TOKEN=tok_ok THINK_SECONDS=30   # runners who get a spot also pay (AT-1)
+make crashtest                   # kill the app and the workers during a rush (AT-5)
 ```
 
 It switches the stack to the load test config (`compose.loadtest.yaml`), uses its
 own database `app_loadtest`, and switches back afterwards, also after a failure.
 The app is unavailable as a development server meanwhile. It exits with an error
-if a k6 threshold, the counter check or one of the samplers fails.
+if a k6 threshold, the counter check, the payments check or one of the samplers fails.
+
+Each run also gets its own payment stand-in and email catcher, new and empty, and
+removes them afterwards. The development ones, and their data, are not touched.
 
 `WORKERS` (default 60) and `MAX_CONNECTIONS` (default 150) set PHP-FPM workers and
 PostgreSQL's limit; the script checks what is really running.
 
+## Paying
+
+With `PAY=1`, a runner who gets a spot waits a random time of up to `THINK_SECONDS`
+(default 30), as if filling in the form, and then pays. `TOKEN` picks how the payment
+stand-in behaves: `tok_ok` (the default) answers at once and `tok_slow` after 2 seconds.
+The others are listed in `stand-ins/payments/index.php`. Several tokens separated by
+commas are used equally often.
+
+k6 sees only the payments that are answered at once. So after the rush the script waits,
+for up to 5 minutes, until nothing is pending. The run then fails unless every spot has a
+confirmed registration. Payment times are reported without a threshold.
+
+## The crash test
+
+`make crashtest` runs a rush in which a third of the payments are answered at once, a
+third after 2 seconds, and a third are charged but answered with an error (`tok_lost`).
+Ten seconds in, it kills the app and both workers with SIGKILL and starts them again. It
+uses the normal stack's 20 workers and 100 connections. Requests that fail while the app is
+down are expected. It passes when, within 5 minutes:
+
+- no payment, refund or email is pending
+- the counter check and the payments check find nothing
+- the stand-in has as many charges as there are `paid` payments, and as many refunds as
+  there are `sent` refunds
+- no distance is over capacity
+
 ## Raw output
 
-Each run writes to `loadtest/out/<time>-runners<N>-seconds<S>-workers<W>/`, which git ignores:
+Each run writes to `loadtest/out/<time>-runners<N>-seconds<S>-workers<W>/`, which git
+ignores. With `PAY=1` the token and the thinking time are added to the name.
 
 | File | Contents |
 | --- | --- |
@@ -31,7 +63,12 @@ Each run writes to `loadtest/out/<time>-runners<N>-seconds<S>-workers<W>/`, whic
 | `resources-summary.txt` | Peak and average CPU during the rush, peak memory, swap, k6's iterations and virtual users |
 | `top-queries.txt` | Top 5 of `pg_stat_statements` for the rush: calls, total ms, mean ms, query |
 | `status-codes.txt`, `nginx.log`, `app.log` | What was answered and logged |
-| `prepare.txt`, `settings.txt`, `counter-check.txt` | Row counts before the rush, verified settings, counter check |
+| `payments.txt` | With `PAY=1`: confirmed registrations, charges, and the longest wait for a payment and for an email |
+| `workers.log` | What both workers logged |
+| `prepare.txt`, `settings.txt`, `counter-check.txt`, `payments-check.txt` | Row counts before the rush, verified settings, both checks |
+
+The crash test writes to `loadtest/out/<time>-crash/`: `crash.txt` has what was pending at
+the crash, and `rows.txt` the counts at the end.
 
 ## Recording a run
 

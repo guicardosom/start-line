@@ -37,8 +37,8 @@ function percent(who, i, j) {
 
 END {
     printf "samples: %d, longest gap between two: %.2f s\n", count["machine"], longest
-    split("machine k6 app db nginx worker sampler", order, " ")
-    for (o = 1; o <= 7; o++) {
+    n = split("machine k6 app db nginx worker worker-external payments-loadtest mail-loadtest sampler", order, " ")
+    for (o = 1; o <= n; o++) {
         who = order[o]
         peak = 0; first = 0; last = 0; i = 1
         for (j = 1; j <= count[who]; j++) {
