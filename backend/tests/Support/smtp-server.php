@@ -3,12 +3,16 @@
 // A small SMTP server for OutboxSenderTest, because Mailpit accepts everyone. It talks to one
 // client at a time, and what it does depends on the recipient:
 //
-//   refused@...  refuses the recipient with 550, and repeats the address as real servers do
-//   later@...    refuses the recipient with 451, which means "not now"
+//   refused@...  refuses the recipient with 550 5.1.1: no such mailbox
+//   moved@...    refuses the recipient with 551 5.1.6, in two lines
+//   later@...    refuses the recipient with 452 4.2.2: the mailbox is full for now
+//   denied@...   refuses the recipient with 550 5.7.1: we may not send to them
 //   dropped@...  closes the connection instead of answering
 //   closing@...  answers 421, which announces that it closes the connection, and closes it
 //   last@...     takes the email, then closes the connection
 //   silent@...   takes the whole email, but never confirms it
+//
+// The refusals repeat the address, as real servers do.
 //
 // Takes a port, 0 for any, and then how to greet each client in turn. The last one is repeated:
 //
@@ -49,8 +53,10 @@ while (true) {
                 break;
             }
             fwrite($client, match (true) {
-                str_starts_with($recipient, 'refused@') => "550 No such user $recipient\r\n",
-                str_starts_with($recipient, 'later@') => "451 Try $recipient later\r\n",
+                str_starts_with($recipient, 'refused@') => "550 5.1.1 <$recipient>: No such user\r\n",
+                str_starts_with($recipient, 'moved@') => "551-5.1.6 <$recipient>: Moved\r\n551 5.1.6 No new address\r\n",
+                str_starts_with($recipient, 'later@') => "452 4.2.2 <$recipient>: Mailbox full\r\n",
+                str_starts_with($recipient, 'denied@') => "550 5.7.1 <$recipient>: Relaying denied\r\n",
                 default => "250 OK\r\n",
             });
         } elseif (str_starts_with($line, 'DATA')) {

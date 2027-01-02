@@ -11,19 +11,22 @@ use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use Symfony\Component\Mailer\Transport\Smtp\SmtpTransport;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 use Symfony\Component\Mime\Email;
-use Symfony\Component\Mime\Exception\RfcComplianceException;
 
 /**
  * Sends the emails that Outbox saved.
  *
- * Security: Exceptions from the mailer can quote the recipient, so only their class is logged
- * (NFR-11).
+ * Security: Exceptions from the mailer can quote the recipient, so only their class and the
+ * server's numeric codes are logged (NFR-11).
  */
 final class OutboxSender
 {
     private const FROM = 'no-reply@start-line.example';
-    // Back from now: an email saved before that is given up at its next temporary refusal.
-    private const RETRY_REFUSED_FOR = '-24 hours';
+    // The enhanced status codes that mean something is wrong with the recipient's mailbox, and not
+    // with us (D-27). First the ones for good: it doesn't exist, has moved, is disabled or is full.
+    private const MAILBOX_GONE = ['5.1.1', '5.1.2', '5.1.3', '5.1.6', '5.1.10', '5.2.1', '5.2.2'];
+    private const MAILBOX_UNAVAILABLE = ['4.1.1', '4.2.1', '4.2.2'];
+    // Back from now: an email saved before that is given up when its mailbox is unavailable.
+    private const RETRY_UNAVAILABLE_FOR = '-24 hours';
 
     public function __construct(
         private readonly Connection $db,
@@ -38,10 +41,10 @@ final class OutboxSender
      * Sends every email that is due when the call starts, the longest waiting first (NFR-9).
      *
      * An email that fails is logged, and is due again after 15 seconds, then 30, 60, and so on
-     * up to 5 minutes. If the server refuses one, the method carries on with the next. The
-     * refused one becomes refused if the server means it for good, or if the email is over a day
-     * old (D-27). So does one whose address Symfony itself rejects, because it can never be sent.
-     * If the server can't be reached, the method returns, because the others would fail too.
+     * up to 5 minutes. If the server refuses one, the method carries on with the next. The email
+     * becomes refused, and isn't tried again, only if the server says that the recipient's mailbox
+     * is gone, or if it has been unavailable and the email is over a day old (D-27). If the server
+     * can't be reached, the method returns, because the others would fail too.
      *
      * Concurrency: Call outside a transaction. Workers running at the same time claim different
      * emails. An email is sent twice (D-8) if, after the server took it, the worker dies, the
@@ -143,13 +146,6 @@ final class OutboxSender
                 $this->handleRefusal($email, $e, $context);
 
                 return false;
-            } catch (RfcComplianceException $e) {
-                // Thrown while building the email. Signup accepts some addresses that Symfony's
-                // mailer doesn't, such as one with two dots in a row.
-                $this->markRefused($email['id']);
-                $this->logger->error('The mailer rejected the address of an email', $context + ['exception_class' => $e::class]);
-
-                return false;
             }
             // Only now. Marked before sending, a crash in between would lose the email.
             $this->markSent($email['id']);
@@ -175,17 +171,32 @@ final class OutboxSender
      */
     private function handleRefusal(#[\SensitiveParameter] array $email, UnexpectedResponseException $e, array $context): void
     {
-        $context += ['exception_class' => $e::class, 'smtp_code' => $e->getCode()];
-        // In SMTP, 5xx is for good and 4xx is for now.
-        $tooOld = new \DateTimeImmutable($email['created_at']) < $this->clock->now()->modify(self::RETRY_REFUSED_FOR);
-        if ($e->getCode() < 500 && !$tooOld) {
-            $this->logger->warning('The mail server refused an email for now', $context);
+        $code = $this->enhancedCode($e);
+        $context += ['exception_class' => $e::class, 'smtp_code' => $e->getCode(), 'enhanced_code' => $code];
+        $tooOld = new \DateTimeImmutable($email['created_at']) < $this->clock->now()->modify(self::RETRY_UNAVAILABLE_FOR);
+        if (\in_array($code, self::MAILBOX_GONE, true) || ($tooOld && \in_array($code, self::MAILBOX_UNAVAILABLE, true))) {
+            $this->markRefused($email['id']);
+            $this->logger->error('The mail server refused an email', $context);
 
             return;
         }
 
-        $this->markRefused($email['id']);
-        $this->logger->error('The mail server refused an email', $context);
+        $this->logger->warning('The mail server refused an email, which stays pending', $context);
+    }
+
+    /**
+     * The enhanced status code of a reply: "5.1.1" in "550 5.1.1 No such user" (RFC 3463).
+     *
+     * @return string|null Null if the reply has none, or one that disagrees with its first number.
+     */
+    private function enhancedCode(UnexpectedResponseException $e): ?string
+    {
+        // Symfony has the reply only in the exception's message. The pattern starts at the
+        // message's beginning, and a space or the end must follow the code, because the rest of
+        // the reply can quote the recipient, whose address may look like a code.
+        $pattern = '/^Expected response code "[^"]*" but got code "(([245])\d\d)", with message "\1[ -](\2\.\d{1,3}\.\d{1,3})(?=\s|"\.$)/';
+
+        return 1 === preg_match($pattern, $e->getMessage(), $matches) ? $matches[3] : null;
     }
 
     /**

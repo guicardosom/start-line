@@ -101,19 +101,19 @@ final class OutboxSenderTest extends DatabaseTestCase
 
     public function testOneBadAddressDoesNotBlockTheRest(): void
     {
-        // Symfony refuses the first address itself, and the server refuses the second.
+        // Symfony rejects the first address itself, and the server refuses the second.
         $this->queue('not an address', 'refused@example.com', 'runner@example.com', 'other@example.com');
-        $this->transport->failures['refused@example.com'] = new UnexpectedResponseException('made to fail', 550);
+        $this->transport->failures['refused@example.com'] = $this->refusal('550 5.1.1 No such user');
 
         self::assertSame(2, $this->sender->sendDue());
 
-        self::assertSame(['refused', 'refused', 'sent', 'sent'], $this->statuses());
+        self::assertSame(['pending', 'refused', 'sent', 'sent'], $this->statuses());
     }
 
     public function testAPermanentRefusalIsNotTriedAgainUntilSomeoneSetsItBack(): void
     {
         $this->queue('refused@example.com');
-        $this->transport->failure = new UnexpectedResponseException('made to fail', 550);
+        $this->transport->failure = $this->refusal('550 5.1.1 No such user');
         self::assertSame(0, $this->sender->sendDue());
         self::assertSame(['refused'], $this->statuses());
 
@@ -129,14 +129,11 @@ final class OutboxSenderTest extends DatabaseTestCase
         self::assertSame([1], $this->attempts());
     }
 
-    /**
-     * 4xx means "not now".
-     */
     public function testATemporaryRefusalIsRetriedForADay(): void
     {
         $this->queue('later@example.com');
         $queuedAt = $this->clock->now()->modify('-1 second');
-        $this->transport->failure = new UnexpectedResponseException('made to fail', 451);
+        $this->transport->failure = $this->refusal('452 4.2.2 Mailbox full');
 
         $this->sender->sendDue();
         $this->clock->sleep(14);
@@ -163,6 +160,77 @@ final class OutboxSenderTest extends DatabaseTestCase
         $this->sender->sendDue();
         self::assertCount(5, $this->transport->attempts);
         self::assertSame(['refused'], $this->statuses());
+    }
+
+    /**
+     * The codes that are about the recipient's mailbox (D-27).
+     */
+    #[TestWith(['550 5.1.1 No such user'])]
+    #[TestWith(['550 5.1.2 Bad domain'])]
+    #[TestWith(['501 5.1.3 Bad address'])]
+    #[TestWith(['551 5.1.6 Moved'])]
+    #[TestWith(['556 5.1.10 Takes no mail'])]
+    #[TestWith(['550 5.2.1 Disabled'])]
+    #[TestWith(['552 5.2.2 Full'])]
+    #[TestWith(['550 5.1.1'], 'no text')]
+    #[TestWith(["550-5.1.1 No such user\r\n550 5.1.1 Check the address"], 'several lines')]
+    public function testAMailboxThatIsGoneIsRefusedAtOnce(string $reply): void
+    {
+        $this->queue('runner@example.com');
+        $this->transport->failure = $this->refusal($reply);
+
+        $this->sender->sendDue();
+
+        self::assertSame(['refused'], $this->statuses());
+    }
+
+    #[TestWith(['450 4.1.1 Unknown for now'])]
+    #[TestWith(['450 4.2.1 Busy'])]
+    #[TestWith(['452 4.2.2 Full'])]
+    public function testAMailboxThatIsUnavailableIsRefusedAfterADay(string $reply): void
+    {
+        $this->queue('runner@example.com');
+        $this->transport->failure = $this->refusal($reply);
+
+        $this->sender->sendDue();
+        self::assertSame(['pending'], $this->statuses());
+
+        $this->clock->sleep(86400);
+        $this->sender->sendDue();
+        self::assertSame(['refused'], $this->statuses());
+    }
+
+    /**
+     * Mostly faults on our side, such as a sender address the server doesn't accept. The email
+     * has to go out once they are fixed, however old it is.
+     */
+    #[TestWith(['550 No such user'], 'no enhanced code')]
+    #[TestWith(['450 Try later'], 'no enhanced code, temporary')]
+    #[TestWith(['550 5.7.0 Security'])]
+    #[TestWith(['550 5.7.1 Relaying denied'])]
+    #[TestWith(['550 5.1.7 Bad sender'])]
+    #[TestWith(['550 5.1.8 Bad sender domain'])]
+    #[TestWith(['550 5.1.0 Address trouble'])]
+    #[TestWith(['451 4.7.1 Greylisted'])]
+    #[TestWith(['450 5.1.1 Mixed up'], 'the two codes disagree')]
+    #[TestWith(['550 5.1.1@example.com is unknown'], 'an address that looks like a code')]
+    #[TestWith(['550 5.1.1.b@example.com is unknown'], 'an address that starts like a code')]
+    #[TestWith(['550 <5.1.1 @example.com> is unknown'], 'a quoted address with a code in it')]
+    #[TestWith(['550 5.7.1 <5.1.1@example.com>: 5.1.1 denied'], 'another code first')]
+    #[TestWith(["550-No such user\r\n550 5.1.1 Really"], 'a code that is not at the start')]
+    #[TestWith(['550 No. Expected response code "250" but got code "550", with message "550 5.1.1 No such user'], "Symfony's own words in the reply")]
+    public function testAnyOtherRefusalStaysPendingAndDoesNotEndTheRound(string $reply): void
+    {
+        $this->queue('odd@example.com', 'runner@example.com');
+        $this->clock->sleep(2 * 86400);
+        $this->transport->failures['odd@example.com'] = $this->refusal($reply);
+
+        self::assertSame(1, $this->sender->sendDue());
+        self::assertSame(['pending', 'sent'], $this->statuses());
+
+        $this->transport->failures = [];
+        $this->clock->sleep(15);
+        self::assertSame(1, $this->sender->sendDue());
     }
 
     #[TestWith([new TransportException('made to fail')], 'no connection')]
@@ -229,7 +297,7 @@ final class OutboxSenderTest extends DatabaseTestCase
     public function testARoundTriesEachEmailOnceHoweverLongItTakes(): void
     {
         $this->queue('later@example.com', 'runner@example.com', 'other@example.com');
-        $this->transport->failures['later@example.com'] = new UnexpectedResponseException('made to fail', 451);
+        $this->transport->failures['later@example.com'] = $this->refusal('452 4.2.2 Mailbox full');
         $this->transport->beforeAnswer = fn () => $this->clock->sleep(16);
 
         self::assertSame(2, $this->sender->sendDue());
@@ -335,7 +403,7 @@ final class OutboxSenderTest extends DatabaseTestCase
     {
         static::getContainer()->get(RequestIdSubscriber::class)->runAs('the-request', fn () => $this->queue('runner@example.com'));
         foreach ([
-            new UnexpectedResponseException('451 Try runner@example.com later', 451),
+            $this->refusal('550 5.7.1 Relaying to runner@example.com denied'),
             new TransportException('Lost while sending to runner@example.com'),
             new \RuntimeException('Cannot send to runner@example.com'),
             null,
@@ -348,7 +416,7 @@ final class OutboxSenderTest extends DatabaseTestCase
         $records = $this->appLogs();
         self::assertSame(
             [
-                ['Warning', 'The mail server refused an email for now'],
+                ['Warning', 'The mail server refused an email, which stays pending'],
                 ['Warning', 'Could not reach the mail server'],
                 ['Error', 'Could not send an email'],
                 ['Info', 'Sent an email'],
@@ -357,7 +425,7 @@ final class OutboxSenderTest extends DatabaseTestCase
         );
         self::assertSame(
             [
-                ['email_id' => 1, 'attempt' => 1, 'exception_class' => UnexpectedResponseException::class, 'smtp_code' => 451],
+                ['email_id' => 1, 'attempt' => 1, 'exception_class' => UnexpectedResponseException::class, 'smtp_code' => 550, 'enhanced_code' => '5.7.1'],
                 ['email_id' => 1, 'attempt' => 2, 'exception_class' => TransportException::class],
                 ['email_id' => 1, 'attempt' => 3, 'exception_class' => \RuntimeException::class],
                 ['email_id' => 1, 'attempt' => 4],
@@ -374,7 +442,7 @@ final class OutboxSenderTest extends DatabaseTestCase
     public function testARefusedEmailIsLoggedAsAnErrorOnce(): void
     {
         static::getContainer()->get(RequestIdSubscriber::class)->runAs('the-request', fn () => $this->queue('refused@example.com'));
-        $this->transport->failure = new UnexpectedResponseException('550 No such user refused@example.com', 550);
+        $this->transport->failure = $this->refusal('550 5.1.1 No such user refused@example.com');
 
         $this->sender->sendDue();
         $this->clock->sleep(3600);
@@ -384,7 +452,7 @@ final class OutboxSenderTest extends DatabaseTestCase
         self::assertCount(1, $records);
         self::assertSame(['Error', 'The mail server refused an email'], [$records[0]->level->name, $records[0]->message]);
         self::assertSame(
-            ['email_id' => 1, 'attempt' => 1, 'exception_class' => UnexpectedResponseException::class, 'smtp_code' => 550],
+            ['email_id' => 1, 'attempt' => 1, 'exception_class' => UnexpectedResponseException::class, 'smtp_code' => 550, 'enhanced_code' => '5.1.1'],
             $records[0]->context,
         );
         self::assertSame('the-request', $records[0]->extra['request_id']);
@@ -392,30 +460,27 @@ final class OutboxSenderTest extends DatabaseTestCase
     }
 
     /**
-     * Signup accepts this address, but Symfony's mailer doesn't, so no server ever sees it.
+     * Signup rejects such an address too, but an older account can have one.
      */
-    public function testAnAddressTheMailerRejectsIsRefusedAndLoggedOnce(): void
+    public function testAnAddressTheMailerRejectsStaysPending(): void
     {
         static::getContainer()->get(RequestIdSubscriber::class)->runAs('the-request', fn () => $this->queue('a..b@example.com'));
+        $this->clock->sleep(2 * 86400);
 
         $this->sender->sendDue();
-        $this->clock->sleep(3600);
+        $this->clock->sleep(15);
         $this->sender->sendDue();
 
-        self::assertSame(['refused'], $this->statuses());
-        self::assertSame([1], $this->attempts());
+        self::assertSame(['pending'], $this->statuses());
+        self::assertSame([2], $this->attempts());
         self::assertSame([], $this->transport->attempts);
         $records = $this->appLogs();
-        self::assertCount(1, $records);
-        self::assertSame(['Error', 'The mailer rejected the address of an email'], [$records[0]->level->name, $records[0]->message]);
+        self::assertSame(['Could not send an email', 'Could not send an email'], array_column($records, 'message'));
         self::assertSame(['email_id' => 1, 'attempt' => 1, 'exception_class' => RfcComplianceException::class], $records[0]->context);
         self::assertSame('the-request', $records[0]->extra['request_id']);
         $this->assertNothingPrivateIsLogged();
     }
 
-    /**
-     * Only that one exception means that the email can never be sent.
-     */
     public function testAnUnexpectedErrorRefusesNothing(): void
     {
         $this->queue('runner@example.com');
@@ -427,19 +492,24 @@ final class OutboxSenderTest extends DatabaseTestCase
     }
 
     /**
-     * Symfony's own SMTP client, against a server that refuses two recipients.
+     * Symfony's own SMTP client, against a server that refuses four recipients.
      */
     public function testARefusalOverSmtpDoesNotEndTheRound(): void
     {
         $server = $this->startServer();
-        $this->queue('runner@example.com', 'refused@example.com', 'later@example.com', 'other@example.com');
+        $this->queue('runner@example.com', 'refused@example.com', 'moved@example.com', 'later@example.com', 'denied@example.com', 'other@example.com');
 
         self::assertSame(2, $this->senderOn($this->db, $this->smtp($server))->sendDue());
 
-        self::assertSame(['sent', 'refused', 'pending', 'sent'], $this->statuses());
+        self::assertSame(['sent', 'refused', 'refused', 'pending', 'pending', 'sent'], $this->statuses());
         self::assertSame(['accepted runner@example.com', 'accepted other@example.com'], $this->accepted($server));
         self::assertSame(1, substr_count($server->getOutput(), 'connected'), 'One connection serves the whole round.');
-        self::assertSame(550, $this->appLogs()[1]->context['smtp_code']);
+        // The sender reads the code from the text of Symfony's exception, so this fails if an
+        // update of Symfony changes that text.
+        self::assertSame(
+            ['5.1.1', '5.1.6', '4.2.2', '5.7.1'],
+            array_map(fn (LogRecord $record): ?string => $record->context['enhanced_code'], \array_slice($this->appLogs(), 1, 4)),
+        );
         $this->assertNothingPrivateIsLogged();
     }
 
@@ -687,6 +757,16 @@ final class OutboxSenderTest extends DatabaseTestCase
     private function accepted(Process $server): array
     {
         return array_values(preg_grep('/^accepted /', explode("\n", $server->getOutput())));
+    }
+
+    /**
+     * What Symfony's SMTP client throws for this reply.
+     */
+    private function refusal(string $reply): UnexpectedResponseException
+    {
+        $code = (int) $reply;
+
+        return new UnexpectedResponseException(sprintf('Expected response code "250/251/252" but got code "%d", with message "%s".', $code, $reply), $code);
     }
 
     /**
