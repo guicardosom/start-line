@@ -471,7 +471,7 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 
 **Why:** with a provider that takes 2 seconds, 20 shared workers missed NFR-5 (D-7). The worker runs one call at a time, so 500 payments would need about 17 minutes, or dozens of workers.
 
-**Cost:** 30 more processes and their database connections. In the slow-provider load test the peak was 54 or 55 connections of 100, against 42 before, and 39 with the session closed but no pool (D-37). If all 50 workers had their session open at once, they would need more than 100; no sample came near that. Payments can still queue behind each other.
+**Cost:** 30 more processes and their database connections. In the slow-provider load test the peak was 54 or 55 connections of 100, against 42 before, and 39 with the session closed but no pool (D-37). If all 50 workers had their session open at once, they would need more than 100; no sample came near that. A sign-in uses a third connection, so with all workers busy the calculated worst case is 122, over the limit of 100. This isn’t measured: the load test signs everyone in beforehand. Payments can still queue behind each other.
 
 **Measured on Jan 2, 2027:** with a provider that takes 2 seconds, three runs: p95 was about 4 ms for the event page and 12 to 13 ms for holds, and the longest payment 5.5 to 5.7 seconds, against the 10 of NFR-17. No connection was refused, and all 500 payments ended in a confirmed registration. In one run with a provider that never answers a charge in time, payment requests took up to 54 seconds and were answered “pending”. See `loadtest/results/2027-01-02-payment-pool.md`, and “Risks” in the design document.
 
