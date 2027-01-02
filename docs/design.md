@@ -27,6 +27,8 @@ PostgreSQL · all data and to-dos\
 Payment stand-in · can be slow or fail\
 Email catcher · shows emails locally
 
+PHP-FPM, which runs the web app, has two pools of worker processes, and each worker handles one request at a time. The `payments` pool has 30 for `/orders/{id}/payments`, with or without `/index.php` in front, and the `www` pool has 20 for everything else. nginx chooses the pool by the URL. A slow provider keeps payment workers waiting, not those that serve event pages and holds (D-36).
+
 Everything runs in Docker containers on one computer and starts with one command (NFR-15). Version 1 has no cache or separate message queue; either is added only if a load test shows the need.
 
 ## Modules
@@ -260,6 +262,11 @@ The body of `POST /orders/{id}/payments`:
 | The key belongs to another order’s payment | 409 `key_reused` |
 | Missing or invalid header or body | 422 `invalid_request` |
 | The order doesn’t exist, or is another runner’s | 404 `not_found` |
+| nginx got no answer from PHP, which failed or took over 60 seconds | 502 or 504 `payment_result_unknown` |
+
+nginx sends the 502 and the 504 itself, so the runner **may have been charged**, or may still be: after a 504 the request waits in PHP-FPM’s queue and is processed later. Retry with the same `Idempotency-Key`: that never charges twice, and returns the real result once there is one.
+
+The hold’s 10 minutes are checked when PHP starts the payment, not when the runner clicks. A payment that queues past the end of its hold gets `hold_not_active`, and isn’t charged.
 
 A key that was used before gets the answer of its own payment. A new key on an order with a pending or paid payment gets that payment’s answer, even after the hold has ended. Neither calls the provider again. Only after a failed payment does a new key start another one.
 
@@ -298,7 +305,7 @@ Each request gets an ID that appears in every log line it causes, as `extra.requ
 
 k6 simulates the rush on the same computer: 5,000 signed-in runners compete for 500 spots within 60 seconds. `make loadtest` runs it, and the results are in `loadtest/results/`. With `PAY=1`, the runners who get a spot also pay for it (AT-1). `make crashtest` kills the app and both workers during such a rush, and checks that every payment is still settled (AT-5).
 
-- It runs in its own environment, `loadtest` (`compose.loadtest.yaml`): like production (debug off, compiled cache), with the database `app_loadtest` and the cheapest password hashing. It uses 60 PHP workers and `max_connections=150`, where the normal stack has 20 and 100 (`WORKERS` and `MAX_CONNECTIONS` override this), and puts the normal stack back afterwards.
+- It runs in its own environment, `loadtest` (`compose.loadtest.yaml`): like production (debug off, compiled cache), with the database `app_loadtest` and the cheapest password hashing. It gives the `www` pool 60 workers and PostgreSQL `max_connections=200`, where the normal stack has 20 and 100 (`WORKERS` and `MAX_CONNECTIONS` override this), and puts the normal stack back afterwards. The `payments` pool has 30 workers in both.
 - Each run has a payment stand-in and an email catcher of its own, which start empty, like the database. So no refund can be refused because the stand-in has forgotten its charge, and the development ones keep their data.
 - `app:loadtest:prepare` empties that database, creates one event and the runners, and signs them in beforehand, because hashing thousands of passwords would hide the behaviour being measured. It refuses to run in any other environment.
 - It signs in 20 at a time. More than 25 in progress from one address, fewer if some have just failed, would be refused (NFR-16); the limits stay at their defaults.
