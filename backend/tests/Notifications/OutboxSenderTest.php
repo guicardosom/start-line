@@ -21,6 +21,7 @@ use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use Symfony\Component\Mailer\Transport\Smtp\SmtpTransport;
 use Symfony\Component\Mailer\Transport\TransportInterface;
+use Symfony\Component\Mime\Exception\RfcComplianceException;
 use Symfony\Component\Process\Exception\ProcessSignaledException;
 use Symfony\Component\Process\Process;
 
@@ -106,7 +107,7 @@ final class OutboxSenderTest extends DatabaseTestCase
 
         self::assertSame(2, $this->sender->sendDue());
 
-        self::assertSame(['pending', 'refused', 'sent', 'sent'], $this->statuses());
+        self::assertSame(['refused', 'refused', 'sent', 'sent'], $this->statuses());
     }
 
     public function testAPermanentRefusalIsNotTriedAgainUntilSomeoneSetsItBack(): void
@@ -388,6 +389,41 @@ final class OutboxSenderTest extends DatabaseTestCase
         );
         self::assertSame('the-request', $records[0]->extra['request_id']);
         $this->assertNothingPrivateIsLogged();
+    }
+
+    /**
+     * Signup accepts this address, but Symfony's mailer doesn't, so no server ever sees it.
+     */
+    public function testAnAddressTheMailerRejectsIsRefusedAndLoggedOnce(): void
+    {
+        static::getContainer()->get(RequestIdSubscriber::class)->runAs('the-request', fn () => $this->queue('a..b@example.com'));
+
+        $this->sender->sendDue();
+        $this->clock->sleep(3600);
+        $this->sender->sendDue();
+
+        self::assertSame(['refused'], $this->statuses());
+        self::assertSame([1], $this->attempts());
+        self::assertSame([], $this->transport->attempts);
+        $records = $this->appLogs();
+        self::assertCount(1, $records);
+        self::assertSame(['Error', 'The mailer rejected the address of an email'], [$records[0]->level->name, $records[0]->message]);
+        self::assertSame(['email_id' => 1, 'attempt' => 1, 'exception_class' => RfcComplianceException::class], $records[0]->context);
+        self::assertSame('the-request', $records[0]->extra['request_id']);
+        $this->assertNothingPrivateIsLogged();
+    }
+
+    /**
+     * Only that one exception means that the email can never be sent.
+     */
+    public function testAnUnexpectedErrorRefusesNothing(): void
+    {
+        $this->queue('runner@example.com');
+        $this->transport->failure = new \InvalidArgumentException('made to fail');
+
+        $this->sender->sendDue();
+
+        self::assertSame(['pending'], $this->statuses());
     }
 
     /**

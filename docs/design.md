@@ -156,7 +156,8 @@ Both workers run their jobs one after another, in the same loop (`JobLoop`).
 - What a refusal does depends on the server's code (D-27):
   - **5xx, for good:** the email becomes `refused` at once.
   - **4xx, for now:** it stays `pending` and is retried at the usual waits. If it was saved more than 24 hours ago, it becomes `refused`.
-- A `refused` email is logged as an error once, with its ID and the server's code, and isn't tried again. It stays in the line about waiting work until someone deals with it. Exceptions from the mailer can quote the address, so only their class is logged (NFR-11). Fix the cause, then set the email back to `pending`:
+- An address that Symfony's mailer itself rejects, such as `a..b@example.com`, never reaches the server. It can never be sent, so the email becomes `refused` at once too, and its log line has no server code. Signup accepts such an address. To fix it, correct `recipient` before setting the email back to `pending`.
+- A `refused` email is logged as an error once, with its ID and the server's code if there is one, and isn't tried again. It stays in the line about waiting work until someone deals with it. Exceptions from the mailer can quote the address, so only their class is logged (NFR-11). Fix the cause, then set the email back to `pending`:
 
   ```sql
   UPDATE outbox_emails
@@ -168,7 +169,6 @@ Both workers run their jobs one after another, in the same loop (`JobLoop`).
   ```
 
   An email older than 24 hours gets one more try this way: any refusal makes it `refused` again.
-- Known gap: an address that Symfony's mailer itself rejects, such as `a..b@example.com`, never reaches the server. That isn't a refusal, so the email stays `pending` and logs an error every 5 minutes. Signup accepts such an address.
 - An email is marked `sent` only after the server has taken it. So it is sent twice (D-8) if, after the server took it, the worker crashes, the server's confirmation never arrives, or marking it `sent` fails.
 - The worker closes its connection to the mail server after each round, because one that died between rounds would cost the next email an attempt.
 - The check reads both numbers in one repeatable-read transaction, so holds taken during a rush don't look like differences. `app:counter:check` runs it by hand and exits with 1 if there is a difference.

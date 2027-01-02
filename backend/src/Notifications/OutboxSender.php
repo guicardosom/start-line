@@ -11,6 +11,7 @@ use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use Symfony\Component\Mailer\Transport\Smtp\SmtpTransport;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 use Symfony\Component\Mime\Email;
+use Symfony\Component\Mime\Exception\RfcComplianceException;
 
 /**
  * Sends the emails that Outbox saved.
@@ -39,8 +40,8 @@ final class OutboxSender
      * An email that fails is logged, and is due again after 15 seconds, then 30, 60, and so on
      * up to 5 minutes. If the server refuses one, the method carries on with the next. The
      * refused one becomes refused if the server means it for good, or if the email is over a day
-     * old (D-27). If the server can't be reached, the method returns, because the others would
-     * fail too.
+     * old (D-27). So does one whose address Symfony itself rejects, because it can never be sent.
+     * If the server can't be reached, the method returns, because the others would fail too.
      *
      * Concurrency: Call outside a transaction. Workers running at the same time claim different
      * emails. An email is sent twice (D-8) if, after the server took it, the worker dies, the
@@ -140,6 +141,13 @@ final class OutboxSender
                     throw $e;
                 }
                 $this->handleRefusal($email, $e, $context);
+
+                return false;
+            } catch (RfcComplianceException $e) {
+                // Thrown while building the email. Signup accepts some addresses that Symfony's
+                // mailer doesn't, such as one with two dots in a row.
+                $this->markRefused($email['id']);
+                $this->logger->error('The mailer rejected the address of an email', $context + ['exception_class' => $e::class]);
 
                 return false;
             }
