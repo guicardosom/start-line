@@ -18,6 +18,7 @@ nginx=$network-nginx
 payments=$network-payments
 database=app_pool_loadtest
 work=''
+started=''
 
 psql_on() { docker compose exec -T db psql -U app -d "$1" -Atq -v ON_ERROR_STOP=1 "${@:2}"; }
 
@@ -35,11 +36,41 @@ remove_all() {
   return "$failed"
 }
 
+# The PHP container's log can quote what a request sent: an exception's message may hold a
+# request key or an email, and so may a PHP error. So only lines without such text are printed:
+# PHP-FPM's own, its access log (which names /index.php, not the URL) and, from the app's JSON
+# lines, just the level, the exception's class and the place.
+php_log() {
+  local line other=0
+  local fpm='^\[[0-9]{2}-[A-Za-z]{3}-[0-9]{4} [0-9:]{8}\] (NOTICE|WARNING|ERROR|ALERT): '
+  local access='^[0-9.]+ -  [0-9]{2}/[A-Za-z]{3}/[0-9]{4}:[0-9:]{8} [+0-9]+ "[A-Z]+ /index\.php" [0-9]{3}$'
+  local fields='"(level_name|class)":"[A-Za-z0-9_\\]+"|"file":"/app/[A-Za-z0-9_./-]+:[0-9]+"'
+  while IFS= read -r line; do
+    if [[ $line =~ $fpm || $line =~ $access ]]; then
+      echo "$line"
+    elif [[ $line == '{'* ]]; then
+      echo "app: $(grep -oE "$fields" <<< "$line" | tr '\n' ' ')"
+    else
+      other=$((other + 1))
+    fi
+  done < <(docker logs --tail 40 "$app" 2>&1)
+  echo "($other other lines left out)"
+}
+print_logs() {
+  echo "--- The last lines of the PHP container's log"
+  php_log
+  # Paths and statuses only: nginx logs no cookies, bodies or query strings.
+  echo "--- The last lines of nginx's log"
+  docker logs --tail 30 "$nginx" 2>&1
+}
+
 clean_up() {
   status=$?
   trap - EXIT
   # A second Ctrl+C must not stop the clean-up.
   trap '' INT TERM
+  # After a failed check or start, not after Ctrl+C. "started" says the containers are ours.
+  if [ "$status" = 1 ] && [ -n "$started" ]; then print_logs >&2 || true; fi
   if ! remove_all; then
     echo "Could not remove everything. Look for $network-* containers, the network $network and the database $database." >&2
     status=1
@@ -72,6 +103,7 @@ sed 's/fastcgi_read_timeout 60s;/fastcgi_read_timeout 3s;/' docker/nginx/default
 
 remove_all
 psql_on postgres -c "CREATE DATABASE $database;"
+started=yes
 docker network create "$network" > /dev/null
 
 # The names other than "app" are this script's own: on the Compose network, "nginx" and
@@ -112,11 +144,12 @@ request() {
   curl -sS -o "/tmp/$name.body" -w "%{http_code} %{time_total} %{content_type}\n" --max-time 20 "$@" > "/tmp/$name.meta" || true
 }
 
-# pay NAME RUNNER ORDER [PATH-PREFIX]: the same runner and order always send the same key.
+# pay NAME RUNNER ORDER [PATH-PREFIX]: the same runner and order always send the same key. The
+# token is tok_slow, unless "token" is set.
 pay() {
   request "$1" -H "Cookie: $(cookie "$2")" -H "Content-Type: application/json" \
     -H "Idempotency-Key: pool-test-payment-$2" \
-    -d "{\"participant\":{\"name\":\"Runner $2\",\"birthDate\":\"1990-05-17\",\"emergencyContact\":{\"name\":\"Pool Test\",\"phone\":\"555-0100\"}},\"waiverAccepted\":true,\"paymentToken\":\"tok_slow\"}" \
+    -d "{\"participant\":{\"name\":\"Runner $2\",\"birthDate\":\"1990-05-17\",\"emergencyContact\":{\"name\":\"Pool Test\",\"phone\":\"555-0100\"}},\"waiverAccepted\":true,\"paymentToken\":\"${token:-tok_slow}\"}" \
     "$url${4:-}/orders/$3/payments"
 }
 
@@ -149,14 +182,11 @@ listening() {
 }
 if ! wait_for 30 listening; then
   echo "FAILED  PHP-FPM (ports 9000 and 9001), nginx or the stand-in did not start" >&2
-  # Only what was logged while starting: no request has been sent yet.
-  docker logs --tail 20 "$app" >&2 || true
-  docker logs --tail 20 "$nginx" >&2 || true
   exit 1
 fi
 
 console doctrine:migrations:migrate --no-interaction --quiet
-console app:loadtest:prepare --runners=3 --spots=3 --base-url=http://pool-test-nginx \
+console app:loadtest:prepare --runners=4 --spots=4 --base-url=http://pool-test-nginx \
   --sessions-file=/tmp/sessions.json > /dev/null
 
 failures=0
@@ -195,18 +225,20 @@ check_unknown() {
 event=$(inside 'json /tmp/sessions.json "[\"eventId\"]"')
 distance=$(inside 'json /tmp/sessions.json "[\"distanceId\"]"')
 orders=()
-for runner in 0 1 2; do
+for runner in 0 1 2 3; do
   orders+=("$(inside 'request hold -H "Cookie: $(cookie "$1")" -H "Content-Type: application/json" -d "{\"distanceId\":$2}" "$url/holds"
     json /tmp/hold.body "[\"orderId\"]"' "$runner" "$distance")")
 done
 
-# The first request to a pool is slow, because PHP compiles what it uses. One of each here,
-# so that the timed ones below are not. Order 999999 doesn't exist, so nothing is written.
-inside 'request event "$url/events/$1"; pay warm 2 999999' "$event"
+# The first request to a pool is slow, because PHP compiles what it uses. So an event page and
+# a whole payment, saved and charged, come first, and the timed requests below are quicker. The
+# payment is runner 3's own, with tok_ok, which the stand-in answers at once.
+inside 'request event "$url/events/$1"; token=tok_ok pay warm 3 "$2"' "$event" "${orders[3]}"
 answer event
 check 'event page before any payment' "$status" 200
 answer warm
-check 'payment for a missing order' "$status" 404
+check 'warm-up payment' "$status" 200
+check 'warm-up payment, result' "${body%%,*}" '{"status":"confirmed"'
 check 'payment workers, with the test override' "$(inside 'processes "php-fpm: pool payments" | wc -l')" 1
 
 echo "--- A second slow payment queues behind the first"
@@ -229,20 +261,35 @@ check_unknown 'queued payment' b 504
 answer b
 check_seconds 'queued payment, given up by nginx after' "$seconds" 2.9 8
 
+# The request that got the 504 is still processed. Its charge must appear before any retry, or
+# the retry could be what makes it.
+inside '
+  deadline=$((SECONDS + 10))
+  until [ "$(charges)" = 3 ]; do
+    [ "$SECONDS" -lt "$deadline" ] || break
+    sleep 0.1
+  done
+'
+check 'charges after the 504, with no retry' "$(inside charges)" 3
 inside 'pay b 1 "$1"' "${orders[1]}"
 answer b
 check 'the same payment again' "$status" 200
 check 'the same payment again, result' "${body%%,*}" '{"status":"confirmed"'
-check 'charges at the stand-in' "$(inside charges)" 2
-check 'payments and confirmed registrations' "$(psql_on "$database" -c "SELECT
-    (SELECT count(*) FROM payments) || ' ' || (SELECT count(*) FROM registrations WHERE status = 'confirmed');")" '2 2'
+check 'charges after the retry' "$(inside charges)" 3
+check 'payments' "$(psql_on "$database" -c "SELECT
+    count(*)
+FROM payments;")" 3
+check 'confirmed registrations' "$(psql_on "$database" -c "SELECT
+    count(*)
+FROM registrations
+WHERE status = 'confirmed';")" 3
 
 echo "--- The payment worker dies after the charge"
 inside '
   pay c 2 "$1" &
   # The stand-in saves the charge, then waits 2 seconds before it answers.
   deadline=$((SECONDS + 10))
-  until [ "$(charges)" = 3 ]; do
+  until [ "$(charges)" = 4 ]; do
     [ "$SECONDS" -lt "$deadline" ] || break
     sleep 0.05
   done
@@ -254,7 +301,7 @@ inside 'pay c 2 "$1"' "${orders[2]}"
 answer c
 check 'the same payment again' "$status" 202
 check 'the same payment again, body' "$body" '{"status":"pending"}'
-check 'charges at the stand-in' "$(inside charges)" 3
+check 'charges at the stand-in' "$(inside charges)" 4
 
 echo "--- PHP-FPM is gone"
 inside 'kill -QUIT $(processes "php-fpm: master process")'
@@ -274,8 +321,6 @@ check 'GET /events/1, body' "$other" 'nginx'\''s own page'
 
 if [ "$failures" -gt 0 ]; then
   echo "FAIL: $failures checks failed"
-  # Paths and statuses only: nginx logs no cookies, bodies or query strings.
-  docker logs --tail 30 "$nginx" >&2 || true
   exit 1
 fi
 echo "PASS: the payment pool"
