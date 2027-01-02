@@ -27,7 +27,7 @@ make loadtest WORKERS=20 MAX_CONNECTIONS=100 PAY=1 TOKEN=tok_slow
 | Event and hold requests over 1 s | 83% | 84% | 85% | |
 | Failed requests | 0% | 0% | 0% | |
 | Peak connections | 42 | 42 | 42 | |
-| Refused connections | 0 | 0 | 0 | 0 |
+| Refused connection attempts | 0 | 0 | 0 | 0 |
 | Confirmed registrations | 500 | 500 | 500 | 500 |
 | Charges / `paid` payments | 500 / 500 | 500 / 500 | 500 / 500 | equal |
 | Counter and payments checks | clean | clean | clean | clean |

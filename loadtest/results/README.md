@@ -17,7 +17,7 @@ It switches the stack to the load test config (`compose.loadtest.yaml`), uses it
 own database `app_loadtest`, and switches back afterwards, also after a failure.
 The app is unavailable as a development server meanwhile. It exits with an error
 if a k6 threshold, the counter check, the payments check or one of the samplers fails, or
-if PostgreSQL refused a connection.
+if PostgreSQL refused a connection attempt.
 
 Each run also gets its own payment stand-in and email catcher, new and empty, and
 removes them afterwards. The development ones, and their data, are not touched.
@@ -76,12 +76,12 @@ ignores. With `PAY=1` the token and the thinking time are added to the name.
 | File | Contents |
 | --- | --- |
 | `k6.txt` | Thresholds and latencies |
-| `summary.txt` | Workers, `max_connections`, peak and refused connections, peak lock waits, connections opened, errors |
+| `summary.txt` | Workers, `max_connections`, peak connections, refused connection attempts, peak lock waits, connections opened, errors |
 | `lock-waits.txt` | Five times a second: time, lock waits, connections, idle in transaction, wait events |
 | `resources.txt` | Five times a second: CPU time and memory of each container, from its cgroup files, and of the machine |
 | `resources-summary.txt` | Peak and average CPU during the rush, peak memory, swap, k6's iterations and virtual users |
 | `top-queries.txt` | Top 5 of `pg_stat_statements` for the rush: calls, total ms, mean ms, query |
-| `db.log` | What PostgreSQL logged, where refused connections are counted |
+| `db.log` | What PostgreSQL logged since the rush began, where refused connection attempts are counted |
 | `status-codes.txt`, `nginx.log`, `app.log` | What was answered and logged |
 | `payments.txt` | With `PAY=1`: confirmed registrations, charges, and the longest wait for a payment and for an email |
 | `workers.log` | What both workers logged |
@@ -99,6 +99,10 @@ computer they ran on; they are not a claim about production capacity.
 
 Peak connections and lock waits come from five samples a second, so real peaks can
 still be higher. Files from before 2027-01-02 took one a second.
+
+"Refused connection attempts" counts the lines in PostgreSQL's log that report one. One refusal
+can log more than one line, so read it as a sign and not as a number of requests. Any number
+above 0 fails the run.
 
 CPU and memory come from `sample.sh`, in a container of its own that reads every
 container's cgroup files. CPU time is a counter, so none is missed; the peak is the
