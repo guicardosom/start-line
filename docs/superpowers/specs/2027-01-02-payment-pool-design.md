@@ -82,19 +82,25 @@ queue: PHP processes it later and may charge the runner**. nginx answers 502 whe
 fails, which can also be after the charge.
 
 - For the payment URL only, both answers keep their status code and become JSON:
-  `{"error":"payment_result_unknown","message":"Retry with the same Idempotency-Key. You will not be charged twice."}`.
-  The extra `message` is an exception to the `{"error": "<code>"}` format, because here the client
-  must know what to do. Other URLs keep nginx's own page.
+  `{"error":"payment_result_unknown"}`. Other URLs keep nginx's own page. What the client should do,
+  retry with the same key, goes in the API section of `docs/design.md`.
+- The payment URL must still answer a body over 1 MB with the JSON 413. nginx inherits
+  `error_page` from the server only if a location has none of its own, so the payment location
+  repeats that line.
 - **Retrying with the same key is safe** in every order of events. The first request to lock the
   order's hold saves the payment. The other finds it and gets its result, or 202 while it is
   pending. If the hold ended before either ran, nobody is charged.
+- **The 10 minutes are checked when PHP starts the payment, not when the runner clicks.** A
+  payment that queues past the end of its hold gets 409 `hold_not_active` and isn't charged, even
+  if the runner pressed Pay in time. With NFR-17 met, this only concerns the last 10 seconds of a
+  hold.
 - A runner who never retries is covered too: the payment finishes without them, and they get the
   email.
 
 ## With a 5-second provider
 
 **The queue.** 30 workers finish 6 payments a second. The last runner waits about 55 seconds,
-just inside nginx's 60. If everyone pays at once it is about 79 seconds, and about 140 of 500 get
+just inside nginx's 60, so a few could still get the 504. If everyone pays at once it is about 79 seconds, and about 140 of 500 get
 the 504.
 
 **Unanswered payments.** Our app stops waiting after 5 seconds and answers 202, so above that
@@ -138,14 +144,20 @@ Run several copies of `worker-external`. Claims already give each copy different
 ## Measuring
 
 The same load test before and after, 3 runs each: 5,000 runners in 60 s, 500 spots, `tok_slow`, 20
-`www` workers, 100 connections. Then one run with a fast provider, and one in which the provider
-never answers a charge in time, to check the queue estimate.
+`www` workers, 100 connections. Between them, one run with the session closed early but without the pool,
+to see what that does to the connections by itself. Afterwards, one run with a fast provider, and
+one in which the provider never answers a charge in time, to check the queue estimate. That last one
+may have a few 504s. They are counted, and every payment that was charged must still end in a
+registration or a refund.
 
 - **The stand-in must not be the bottleneck.** It has as many processes as there are `www`
   workers, 20, so it could answer only 10 slow payments a second whatever our pool does. It gets
   60, in the runs before the change too.
 - Connections are sampled 5 times a second instead of once, and refused connections are counted
-  in PostgreSQL's log. Three of the 100 are reserved for a superuser, so the app is refused at 97.
+  in PostgreSQL's log.
+- **The limit to stay under is 97, not 100.** PostgreSQL keeps 3 connections for superusers. Our app
+  could use all 100, because the `postgres` image makes `POSTGRES_USER` a superuser, but in a real
+  deployment it would be a normal user and get 97.
 
 **Stop and show Gui the numbers, changing nothing else, if** a payment takes over 10 seconds, or
 the peak reaches 97 connections, or any connection is refused.
