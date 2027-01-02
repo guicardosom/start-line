@@ -2,8 +2,7 @@
 
 Small items postponed while building payment and confirmation. The final review
 of the branch found that none of them blocks the merge. Larger items are
-elsewhere: "Deferred features" in `requirements.md`, "Risks" in `design.md`, and
-D-36 (a separate PHP-FPM pool for payments).
+elsewhere: "Deferred features" in `requirements.md` and "Risks" in `design.md`.
 
 ## With a later plan or milestone
 
@@ -15,6 +14,15 @@ D-36 (a separate PHP-FPM pool for payments).
 | Check again that no logged database error can quote personal data | Plan 3 |
 | Refuse invisible characters in names, which get past the duplicate check | Before a public demo |
 | Read the body before treating a 404 or 409 from a refund as refused (D-26) | With a real payment provider |
+
+## From the payment pool (D-36)
+
+| Item | When |
+|---|---|
+| Run several copies of `app:worker:external`, so unanswered payments and emails clear faster. Each copy uses one more database connection while it works, and one to the mail server. First lengthen the 15-second first claim on an email: a slow mail server can take longer, and a second copy could send it again. It doesn't help while the provider never answers | With a real payment provider, or when payments stay `pending` for over 5 minutes |
+| `payment-pool.sh` shows the logs only when it exits with status 1 | Later |
+| `PaymentSessionTest` doesn't show the server's output when a connection is dropped | Later |
+| The number of payment workers, 30, is written in both `fpm-pool.conf` and `loadtest/common.sh` | Later |
 
 ## Tests
 

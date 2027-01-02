@@ -255,6 +255,8 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 
 **Measured on Jan 1, 2027:** slow payment calls do use up the PHP workers. With 20 workers and a provider that answers after 2 seconds, the 95th percentile during the rush was about 18 seconds for the event page and 17 to 18 seconds for holds, against the 1 second of NFR-5. With a provider that answers at once, it was about 4 and 12 milliseconds. No request failed, and all 500 payments ended in a confirmed registration. See `loadtest/results/2027-01-01-payments.md`.
 
+**Settled by D-36 (Jan 2, 2027):** payments have PHP workers of their own, so the calls stay in the web app.
+
 ### D-8: Finish leftover work in a background worker
 
 **Decision:** a second process runs the same code to expire holds, settle payments, send refunds and send emails. Its work list is the database.
@@ -463,13 +465,15 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 
 ### D-36: Pay through a separate PHP-FPM pool
 
-**Decision:** payment requests get their own PHP-FPM workers, so a slow provider can’t take those that serve event pages and holds. A follow-up plan after plan 2 builds and measures it. This settles the “revisit when” of D-7.
+**Decision:** payment requests get their own PHP-FPM workers, so a slow provider can’t take those that serve event pages and holds. It was built on Jan 2, 2027, with 30 workers for payments and 20 for everything else. This settles the “revisit when” of D-7.
 
 **Alternatives:** move the provider call to the worker, and have the browser poll for the result.
 
 **Why:** with a provider that takes 2 seconds, 20 shared workers missed NFR-5 (D-7). The worker runs one call at a time, so 500 payments would need about 17 minutes, or dozens of workers.
 
-**Cost:** more processes and database connections, and payments can still queue behind each other. Not built or tested yet.
+**Cost:** 30 more processes and their database connections. In the slow-provider load test the peak was 54 or 55 connections of 100, against 42 before, and 39 with the session closed but no pool (D-37). If all 50 workers had their session open at once, they would need more than 100; no sample came near that. Payments can still queue behind each other.
+
+**Measured on Jan 2, 2027:** with a provider that takes 2 seconds, three runs: p95 was about 4 ms for the event page and 12 to 13 ms for holds, and the longest payment 5.5 to 5.7 seconds, against the 10 of NFR-17. No connection was refused, and all 500 payments ended in a confirmed registration. In one run with a provider that never answers a charge in time, payments queued for up to 54 seconds and were answered “pending”. See `loadtest/results/2027-01-02-payment-pool.md`, and “Risks” in the design document.
 
 **Revisit when:** the load test still misses NFR-5 with the pool, or payments queue for too long.
 
@@ -479,11 +483,11 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 
 **Alternatives:** close the session and let Symfony reopen it for its write; or keep it open and raise `max_connections`.
 
-**Why:** the session has a database connection of its own, and the 20 shared workers and the 30 payment workers planned for D-36, with two each, would reach the limit of 100. Reopening isn’t safe: when tried on Jan 2, 2027, a runner who signed out in another tab while paying was signed back in by the payment’s response. Skipping the write loses nothing, because the user hasn’t changed and closing the session already extends its 2 hours.
+**Why:** the session has a database connection of its own, and the 20 workers of the `www` pool and the 30 payment workers of D-36, with two each, would reach the limit of 100. Reopening isn’t safe: when tried on Jan 2, 2027, a runner who signed out in another tab while paying was signed back in by the payment’s response. Skipping the write loses nothing, because the user hasn’t changed and closing the session already extends its 2 hours.
 
 The cookie is removed because PHP queues it when the session starts, and Symfony takes it out of an answer only while the session is still open. Left in, the late answer of a runner who signed out and in again in another tab would replace the new cookie with the old, dead one, and sign them out.
 
-`PaymentSessionTest` checks the one connection, the 2 hours, the sign-out and the new sign-in. In one run of the slow-provider load test before the pool, on Jan 2, 2027, peak connections were 39 instead of 42, and the median 22 instead of 41. The peak came from the requests queued behind the payments, which still use two each (`loadtest/results/2027-01-02-payment-pool.md`).
+`PaymentSessionTest` checks the one connection, the 2 hours, the sign-out and the new sign-in. In one run of the slow-provider load test before the pool, on Jan 2, 2027, peak connections were 39 instead of 42, and the median 22 instead of 41. The peak came from the requests queued behind the payments, which used two each (`loadtest/results/2027-01-02-payment-pool.md`).
 
 **Cost:** it relies on an attribute and a class, `SessionUtils`, that are both internal to Symfony. If an upgrade changes the attribute, the test of signing out while paying fails; if it changes the class, the payment tests in `PaymentSessionTest` fail.
 

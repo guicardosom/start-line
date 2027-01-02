@@ -321,14 +321,34 @@ k6 simulates the rush on the same computer: 5,000 signed-in runners compete for 
 | Risk | Sign to watch for | Likely response |
 | --- | --- | --- |
 | Runners queue for the counter row | Lock waits grow during the rush | One row per spot, or a waiting room |
-| Slow payments use up all PHP workers. Measured on Jan 1, 2027: with 20 workers and a provider that takes 2 seconds, about 85% of event page and hold requests took over 1 second, so NFR-5 is missed. Not solved yet: D-36 plans the fix | Hold requests slow down while the database is idle | A separate PHP-FPM pool for payments, in a follow-up plan (D-36) |
-| Too many database connections; each PHP worker keeps one open even when idle (D-18) | Connection errors | Limit PHP workers or add a connection pooler. Not in transaction mode (such as PgBouncer’s) while the sign-in limiter uses `pg_advisory_lock`: the lock belongs to the database session, so it can be left held and hang sign-ins (D-15) |
+| A slow provider makes payments queue for their 30 PHP workers. They no longer take the workers of event pages and holds (D-36). Measured on Jan 2, 2027, with a 2-second provider: longest payment 5.5 to 5.7 seconds. A provider slower than the app waits is worse (see below) | Payment requests take over 10 seconds, or payments stay `pending` | For unsettled payments, run several copies of `app:worker:external` (`follow-ups.md`). For long queues, revisit D-36 |
+| Too many database connections; each of the 50 PHP workers keeps one open even when idle (D-18). The peak in the load test was 55 of 100 | Connection errors | Limit PHP workers or add a connection pooler. Not in transaction mode (such as PgBouncer’s) while the sign-in limiter uses `pg_advisory_lock`: the lock belongs to the database session, so it can be left held and hang sign-ins (D-15) |
 | The counter drifts from the real rows | The counter check logs a difference | Fix the cause, then correct the counter |
 | The event page is read far more than it changes | Browse requests dominate database time | Cache it for a few seconds; the counter still decides who gets a spot |
 | Response time hints whether an email has an account: an unknown email is answered faster than a wrong password | Timing many sign-ins separates the two | Check a dummy password hash when the email is unknown. Handle later |
 | Signup reveals whether an email has an account (409 `email_taken`), and `POST /accounts` has no rate limit while hashing a password on every request (about 0.28 s of CPU), so an anonymous client could use up the CPU and the PHP workers | Many signup requests; CPU and PHP workers busy | Limit it before any public demo |
 | Names with invisible characters, such as a zero-width space, pass the duplicate check | Two registrations that look the same | Remove format characters before comparing |
 | The external worker runs one job at a time, so slow emails delay settling payments and refunds. Measured on Jan 1, 2027: a round of 500 emails takes 22 seconds, even with the email catcher on the same computer | The waiting work grows while the mail server is slow | Limit how long a round may take, or give email its own process. Neither for now (D-35) |
+
+### A provider slower than 5 seconds
+
+The app stops waiting after 5 seconds.
+
+**Payments queue.** 30 workers then finish 6 payments a second. In the load test's rush, the simulated longest wait is about 55 seconds, just inside nginx's 60, so a few runners could get a 504. One run on Jan 2, 2027 measured 54 seconds, with no 504. If everyone pays at once, the simulation gives about 79 seconds, and about 140 of 500 get the 504.
+
+**Unanswered payments wait for the worker.** They stay `pending`, although most were charged. One external worker settles them, one call at a time, and a round ends after 3 unanswered calls in a row (D-28). This table is a **simulation** of 500 pending payments:
+
+| The provider, when asked to close a payment | Settled | Past the end of their hold |
+| --- | --- | --- |
+| Answers at once | All, within about 2 minutes | 0 |
+| Takes 2 seconds | All, after about 18 minutes | About 180 |
+| Takes just under 5 seconds | All, after about 42 minutes | About 365 |
+| Gives no answer half of the time | All, after almost 2 hours | About 450 |
+| Never answers in time | None. Each round stops after 3 calls, until the provider recovers | All 500 |
+
+Only the first case has been measured, in the run above: every payment was settled, the longest 61 seconds after it started. NFR-3 allows 5 minutes, so only that case meets it.
+
+**What runners see.** A hold with a pending payment ends 12 minutes after it began at the latest: its 10 minutes and 2 more (D-25). Then its spot can be sold to someone else. When the payment is settled at last, a runner who was charged is registered if a spot is left, and **refunded if it was resold** (SYS-4). Until then they see “We’re confirming your payment”. While the provider doesn't answer, refunds wait too. The pool doesn't cause this and doesn't solve it.
 
 ## Diagrams in text form
 
