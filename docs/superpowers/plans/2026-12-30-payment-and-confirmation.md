@@ -510,8 +510,8 @@ If two orders use one new key at the same moment, `PaymentStore::start` returns 
 
 **Files:**
 - Create: `backend/src/Notifications/OutboxSender.php`, `MailTransportFactory.php`, `backend/config/packages/mailer.yaml`, a migration for the email status
-- Modify: `composer.json` (`symfony/mailer` 7.4), `compose.yaml` (`mail`), `backend/.env`, `backend/.env.test`, `ExternalWorkerCommand.php`, `WorkerCommand.php`, `Outbox.php`, `README.md`
-- Test: `backend/tests/Notifications/OutboxSenderTest.php`
+- Modify: `composer.json` (`symfony/mailer` 7.4), `compose.yaml` (`mail`), `backend/.env`, `backend/.env.test`, `ExternalWorkerCommand.php`, `WorkerCommand.php`, `Outbox.php`, `AccountController.php`, `README.md`
+- Test: `backend/tests/Notifications/OutboxSenderTest.php`, `backend/tests/Accounts/AccountApiTest.php`
 
 **Interfaces:**
 - Consumes: `Outbox::queue`, `JobLoop`
@@ -525,13 +525,15 @@ If two orders use one new key at the same moment, `PaymentStore::start` returns 
 | `testFailuresWaitLongerEachTime` | next attempt after 15, 30, 60, 120, 240, then 300 seconds at most |
 | `testOneBadAddressDoesNotBlockTheRest` | the others are sent in the same round |
 | `testRoundEndsWhenTheServerIsUnreachable` | 10 due: one attempt, not ten |
-| `testRecipientIsNotLogged` | the log has the email's ID, the exception's class and the SMTP code, never the address, including when sending fails |
-| `testAPermanentRefusalIsNotTriedAgainUntilSomeoneSetsItBack` | 5xx: `refused` at once |
-| `testATemporaryRefusalIsRetriedForADay` | 4xx: retried, and `refused` once the email is over 24 hours old |
+| `testRecipientIsNotLogged` | the log has the email's ID, the exception's class and the server's codes, never the address, including when sending fails |
+| `testAPermanentRefusalIsNotTriedAgainUntilSomeoneSetsItBack` | 5.1.1: `refused` at once |
+| `testATemporaryRefusalIsRetriedForADay` | 4.2.2: retried, and `refused` once the email is over 24 hours old |
+| `testAnyOtherRefusalStaysPendingAndDoesNotEndTheRound` | such as 5.7.1, or 550 without an enhanced code: retried, however old |
+| `testAnAddressTheMailerRejectsStaysPending` | retried; signup rejects such an address |
 | `testAServerThatTurnsConnectionsAwayCostsNoAttempt` | greeting 554 or 450: nothing claimed, nothing marked |
 | `testDoesNotConnectWhenNothingIsDue` | no connection |
 
-- [ ] **Step 2: Implement `sendDue`.** End the round only when the server can't be reached; if it refuses one email, carry on with the next. A refused email becomes `refused` (D-27), a new status added by a new migration: at once after a 5xx code, and after a 4xx code only if it is over 24 hours old. It is logged as an error once and not claimed again, and `app:worker` reports the number and oldest age of refused emails. If anything is due, connect before each claim, so that an unreachable server costs no attempt and marks nothing. Claim one, which raises `attempts` and moves `next_attempt_at` forward, commit, send, mark `sent`. A crash after sending, a lost confirmation or a failure to mark it `sent` sends it twice, which D-8 accepts. Exceptions from the mailer can contain the address, so log their class and not their message.
+- [ ] **Step 2: Implement `sendDue`.** End the round only when the server can't be reached; if it refuses one email, carry on with the next. An email becomes `refused` (D-27), a new status added by a new migration, only if the enhanced status code in the reply is about the recipient's mailbox: at once if it is gone, and only after 24 hours if it is unavailable for now. Any other refusal, and an address the mailer itself rejects, stays `pending` and is retried. A refused email is logged as an error once and not claimed again, and `app:worker` reports the number and oldest age of refused emails. If anything is due, connect before each claim, so that an unreachable server costs no attempt and marks nothing. Claim one, which raises `attempts` and moves `next_attempt_at` forward, commit, send, mark `sent`. A crash after sending, a lost confirmation or a failure to mark it `sent` sends it twice, which D-8 accepts. Exceptions from the mailer can contain the address, so log their class and not their message.
 
 - [ ] **Step 3: Add Mailpit** as service `mail`, with its web page on `127.0.0.1:8025`. Pin the newest stable version tag. `MAILER_DSN=smtp://mail:1025` with a 10-second timeout, and `null://null` in tests. Run the job every 5 seconds. Send from `no-reply@start-line.example`.
 

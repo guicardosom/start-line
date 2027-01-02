@@ -133,7 +133,7 @@ A worker is the same Symfony code started with a different command, in its own c
 | Expire holds | 10 seconds | Marks overdue holds `expired` and subtracts 1 from `spots_taken` for each; a hold with a `pending` payment gets up to 2 more minutes (D-25) |
 | Settle payments | 30 seconds | Closes the request key of payments `pending` for over 30 seconds, then finishes or fails them (D-19) |
 | Send refunds | 30 seconds | Sends `pending` refunds, each with its own request key, and marks them `sent`, or `refused` if the provider won’t make them |
-| Send emails | 5 seconds | Sends unsent `outbox_emails` rows, and retries a failure after 15 seconds, then 30, 60, 120, 240, and every 5 minutes from then on. Marks an email `refused` if the mail server won’t take it (D-27) |
+| Send emails | 5 seconds | Sends unsent `outbox_emails` rows, and retries a failure after 15 seconds, then 30, 60, 120, 240, and every 5 minutes from then on. Marks an email `refused` if the mail server says the recipient’s mailbox is gone (D-27) |
 | Check the counter | 1 minute | Compares `spots_taken` with active holds plus confirmed registrations, and logs any difference |
 | Report waiting work | 1 minute | Logs the number and oldest age of pending payments, pending refunds, refused refunds, unsent emails and refused emails (NFR-12). `app:worker` does this, so the numbers keep coming if the other worker is down |
 
@@ -151,13 +151,14 @@ Both workers run their jobs one after another, in the same loop (`JobLoop`).
   - **409, already refunded with another key:** the provider will refuse our key for ever, so don't set it back to `pending`. Confirm at the provider that the full amount went back, then record that: `UPDATE refunds SET status = 'sent', sent_at = <when it went back> WHERE id = <id> AND status = 'refused';`. If it didn't all go back, leave the refund `refused` until that is sorted out with the provider.
 - Sending emails claims work in the same way, except that the wait grows with each attempt. It differs in when a round ends:
   - **The mail server can't be reached**, closes the connection or doesn't answer: the round ends at once, and the next one, 5 seconds later, starts with the emails this one didn't reach. This never makes an email `refused`, however old it is. An email that makes the server hang up looks the same, so it can cost the others a round now and then, but never blocks them.
-  - **The server refuses one email**, for example because of its address: that says nothing about the others, so the round carries on.
+  - **The server refuses one email**, whatever the reason: that says nothing about the others, so the round carries on.
 - The worker connects before it claims an email. So an outage costs no email an attempt, and a server that turns every connection away, even with a permanent code such as 554, marks nothing `refused`. It connects only if an email is due. During an outage it tries again every 5 seconds, and the growing waits apply only to emails that were really tried.
-- What a refusal does depends on the server's code (D-27):
-  - **5xx, for good:** the email becomes `refused` at once.
-  - **4xx, for now:** it stays `pending` and is retried at the usual waits. If it was saved more than 24 hours ago, it becomes `refused`.
-- An address that Symfony's mailer itself rejects, such as `a..b@example.com`, never reaches the server. It can never be sent, so the email becomes `refused` at once too, and its log line has no server code. Signup accepts such an address. To fix it, correct `recipient` before setting the email back to `pending`.
-- A `refused` email is logged as an error once, with its ID and the server's code if there is one, and isn't tried again. It stays in the line about waiting work until someone deals with it. Exceptions from the mailer can quote the address, so only their class is logged (NFR-11). Fix the cause, then set the email back to `pending`:
+- What a refusal does depends on the enhanced status code in the server's reply (D-27), such as the `5.1.1` in `550 5.1.1 No such user`:
+  - **The recipient's mailbox is gone** (5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10, 5.2.1, 5.2.2): the email becomes `refused` at once.
+  - **The mailbox is unavailable for now** (4.1.1, 4.2.1, 4.2.2): it stays `pending` and is retried at the usual waits. If it was saved more than 24 hours ago, it becomes `refused`.
+  - **Any other code, or none**, even after a 550: it stays `pending` and is retried, however old it is. This is mostly a fault on our side, such as a sender address the server doesn't accept (5.1.8) or a server that won't send for us (5.7.1). Once that is fixed, the emails go out by themselves.
+- An address that Symfony's mailer itself rejects, such as `a..b@example.com`, never reaches the server. The email stays `pending`, and each attempt logs an error with its ID. Signup refuses such an address, but an account created before it did can have one. To fix it, correct `recipient`; the next attempt then sends it.
+- A `refused` email is logged as an error once, with its ID and the server's codes, and isn't tried again. A refusal that leaves the email `pending` is logged as a warning each time. It stays in the line about waiting work until someone deals with it. Exceptions from the mailer can quote the address, so only their class and those codes are logged (NFR-11). Fix the cause, then set the email back to `pending`:
 
   ```sql
   UPDATE outbox_emails
@@ -168,7 +169,7 @@ Both workers run their jobs one after another, in the same loop (`JobLoop`).
       AND status = 'refused';
   ```
 
-  An email older than 24 hours gets one more try this way: any refusal makes it `refused` again.
+  An email older than 24 hours gets one more try this way: if the mailbox is still gone or unavailable, it becomes `refused` again.
 - An email is marked `sent` only after the server has taken it. So it is sent twice (D-8) if, after the server took it, the worker crashes, the server's confirmation never arrives, or marking it `sent` fails.
 - The worker closes its connection to the mail server after each round, because one that died between rounds would cost the next email an attempt.
 - The check reads both numbers in one repeatable-read transaction, so holds taken during a rush don't look like differences. `app:counter:check` runs it by hand and exits with 1 if there is a difference.
@@ -199,7 +200,7 @@ Until the answer arrives, the runner sees “We’re confirming your payment”,
 | Runner clicks Pay twice | The second request returns the first payment |
 | Runner closes the tab | The hold expires and the spot returns |
 | Email service is down | Emails wait in `outbox_emails`; registrations continue. Emails that weren't tried yet go out within seconds of the service coming back, and one whose sending was cut off within about 5 minutes (D-29) |
-| The mail server refuses an email | After a 5xx code, marks it `refused` at once. After a 4xx code, retries it, and marks it `refused` if it is over 24 hours old. It logs an error and isn't tried again. Someone fixes the cause and sets it back to `pending` (see “Background worker”) |
+| The mail server refuses an email | If the recipient’s mailbox is gone, marks it `refused` and logs an error. If the mailbox is unavailable for now, retries, and does the same once the email is over 24 hours old. A `refused` email isn’t tried again until someone sets it back to `pending`. After any other refusal, it stays `pending` and is retried (see “Background worker”) |
 | A worker is down | Registrations continue. Without `app:worker`, overdue holds keep their spots; without `app:worker:external`, unanswered payments, refunds and emails wait |
 | Same participant is paid for twice at once from two accounts | One payment starts; the other is refused before it is charged (D-24) |
 
@@ -224,7 +225,7 @@ The React app talks to a JSON API. Paths are a first draft.
 
 Errors are JSON, `{"error": "<code>"}`: 401 `not_signed_in`, 403 `forbidden`, 404 `not_found`, 405 `method_not_allowed`, 413 `payload_too_large` (a body over 1 MB, which nginx answers itself), 422 `invalid_request` (including a body that can’t be read or isn’t JSON) and 500 `internal_error`, which hides the details and logs them.
 
-`POST /accounts` returns 201, or 409 `email_taken`; emails are compared ignoring case, and passwords need at least 12 characters. `POST /sessions` returns 204, or 401 `invalid_credentials`, which doesn’t say whether the email or the password was wrong, or 429 `too_many_attempts` once a limit in NFR-16 is reached (then even the right password is refused until the minute is over).
+`POST /accounts` returns 201, or 409 `email_taken`; emails are compared ignoring case, one that the mailer couldn’t send to is invalid, and passwords need at least 12 characters. `POST /sessions` returns 204, or 401 `invalid_credentials`, which doesn’t say whether the email or the password was wrong, or 429 `too_many_attempts` once a limit in NFR-16 is reached (then even the right password is refused until the minute is over).
 
 Some endpoints need careful answers:
 

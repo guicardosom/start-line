@@ -352,13 +352,13 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 
 ### D-27: Mark a refused email `refused` and leave it to a person
 
-**Decision:** an email that the mail server refuses permanently (5xx) gets the status `refused` at once. A temporary refusal (4xx) is retried, and becomes `refused` if the email is more than 24 hours old. An unreachable server never causes it, so the worker connects before it takes an email. The row is kept, and a person can set it back to `pending`.
+**Decision:** an email becomes `refused` only when the mail server’s reply has an enhanced status code that is about the recipient’s mailbox. If the mailbox doesn’t exist, has moved, is disabled or is full for good (5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10, 5.2.1, 5.2.2), that happens at once. If it is unavailable for now (4.1.1, 4.2.1, 4.2.2), the email is retried, and becomes `refused` if it is more than 24 hours old. Everything else stays `pending` and is retried: a fault in our own setup, such as a sender address the server rejects; a refusal without an enhanced code; an address our mailer can’t use; and an unreachable server, so the worker connects before it takes an email. Signup rejects addresses the mailer can’t use. The row is kept, and a person can set it back to `pending`.
 
-**Alternatives:** retry every email for ever; or give up after a number of attempts, which attempts made during an outage could use up.
+**Alternatives:** retry every email for ever; mark every permanent refusal (5xx) `refused`; or give up after a number of attempts, which attempts made during an outage could use up.
 
-**Why:** an address that does not exist stays that way, and endless retries hide it.
+**Why:** an address that does not exist stays that way, and endless retries hide it. A fault on our side can be fixed, and then the waiting emails should go out without anyone putting them back.
 
-**Cost:** a server that rejects our sender address marks emails `refused` until they are put back by hand. A runner whose email is refused is not told.
+**Cost:** if a server sends no enhanced code, an email to a mailbox that doesn’t exist is retried for ever. So is one to an address the mailer can’t use, which an account created before signup checked for it can have. Both show only in the log and in the age of the oldest unsent email. A runner whose email is refused is not told.
 
 **Revisit when:** using a real mail service, which reports bounces itself.
 
@@ -376,13 +376,13 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 
 ### D-29: Wait up to 5 minutes between attempts to send an email
 
-**Decision:** the wait after a failed attempt doubles from 15 seconds up to 5 minutes. After an outage, emails arrive within about 5 minutes.
+**Decision:** the wait after a failed attempt doubles from 15 seconds up to 5 minutes. After an outage, waiting emails go out within seconds: the worker connects before it takes an email, so the outage uses up no attempt. Only an email that was cut off while being sent waits, up to 5 minutes.
 
 **Alternatives:** a longest wait of 4 minutes, which would keep every email within 5 minutes.
 
 **Why:** a few seconds over 5 minutes does not matter for a confirmation email.
 
-**Cost:** an email tried just before the server returns can take slightly longer than 5 minutes.
+**Cost:** an email cut off while being sent, just before the server returns, can take slightly longer than 5 minutes.
 
 **Revisit when:** a firm delivery time is required.
 
