@@ -92,6 +92,7 @@ These hold even if the application code has a bug.
 | `registrations` | pending, confirmed, cancelled |
 | `payments` | pending, paid, failed |
 | `refunds` | pending, sent, refused |
+| `outbox_emails` | pending, sent, refused |
 
 ## Registration flow
 
@@ -132,11 +133,11 @@ A worker is the same Symfony code started with a different command, in its own c
 | Expire holds | 10 seconds | Marks overdue holds `expired` and subtracts 1 from `spots_taken` for each; a hold with a `pending` payment gets up to 2 more minutes (D-25) |
 | Settle payments | 30 seconds | Closes the request key of payments `pending` for over 30 seconds, then finishes or fails them (D-19) |
 | Send refunds | 30 seconds | Sends `pending` refunds, each with its own request key, and marks them `sent`, or `refused` if the provider won’t make them |
-| Send emails | 5 seconds | Sends unsent `outbox_emails` rows, and retries a failure after 15 seconds, then 30, 60, 120, 240, and every 5 minutes from then on |
+| Send emails | 5 seconds | Sends unsent `outbox_emails` rows, and retries a failure after 15 seconds, then 30, 60, 120, 240, and every 5 minutes from then on. Marks an email `refused` if the mail server won’t take it (D-27) |
 | Check the counter | 1 minute | Compares `spots_taken` with active holds plus confirmed registrations, and logs any difference |
-| Report waiting work | 1 minute | Logs the number and oldest age of pending payments, pending refunds, refused refunds and unsent emails (NFR-12). `app:worker` does this, so the numbers keep coming if the other worker is down |
+| Report waiting work | 1 minute | Logs the number and oldest age of pending payments, pending refunds, refused refunds, unsent emails and refused emails (NFR-12). `app:worker` does this, so the numbers keep coming if the other worker is down |
 
-Every job is safe to repeat, except that a crash at the wrong moment can send an email twice. That is better than never sending it.
+Every job is safe to repeat, except that an email can be sent twice, for example after a crash at the wrong moment. That is better than never sending it.
 
 Both workers run their jobs one after another, in the same loop (`JobLoop`).
 
@@ -149,10 +150,26 @@ Both workers run their jobs one after another, in the same loop (`JobLoop`).
   - **404, no such charge:** the money has not gone back. Fix the cause, then set the refund back to `pending`, and the next round sends it with the same request key: `UPDATE refunds SET status = 'pending' WHERE id = <id> AND status = 'refused';`
   - **409, already refunded with another key:** the provider will refuse our key for ever, so don't set it back to `pending`. Confirm at the provider that the full amount went back, then record that: `UPDATE refunds SET status = 'sent', sent_at = <when it went back> WHERE id = <id> AND status = 'refused';`. If it didn't all go back, leave the refund `refused` until that is sorted out with the provider.
 - Sending emails claims work in the same way, except that the wait grows with each attempt. It differs in when a round ends:
-  - **The mail server can't be reached**, closes the connection or doesn't answer: the round ends at once, and the next one, 5 seconds later, starts with the emails this one didn't reach. An email that makes the server hang up looks the same, so it can cost the others a round now and then, but never blocks them.
+  - **The mail server can't be reached**, closes the connection or doesn't answer: the round ends at once, and the next one, 5 seconds later, starts with the emails this one didn't reach. This never makes an email `refused`, however old it is. An email that makes the server hang up looks the same, so it can cost the others a round now and then, but never blocks them.
   - **The server refuses one email**, for example because of its address: that says nothing about the others, so the round carries on.
-- An email that is always refused stays `pending` and is tried every 5 minutes for ever. It shows in the log, with its ID and the server's answer code, and in the line about waiting work. Exceptions from the mailer can quote the address, so only their class is logged (NFR-11).
-- An email is marked `sent` only after the server has taken it. After a crash in between, it is sent twice (D-8).
+- The worker connects before it claims an email. So an outage costs no email an attempt, and a server that turns every connection away, even with a permanent code such as 554, marks nothing `refused`. It connects only if an email is due. During an outage it tries again every 5 seconds, and the growing waits apply only to emails that were really tried.
+- What a refusal does depends on the server's code (D-27):
+  - **5xx, for good:** the email becomes `refused` at once.
+  - **4xx, for now:** it stays `pending` and is retried at the usual waits. If it was saved more than 24 hours ago, it becomes `refused`.
+- A `refused` email is logged as an error once, with its ID and the server's code, and isn't tried again. It stays in the line about waiting work until someone deals with it. Exceptions from the mailer can quote the address, so only their class is logged (NFR-11). Fix the cause, then set the email back to `pending`:
+
+  ```sql
+  UPDATE outbox_emails
+  SET status = 'pending',
+      attempts = 0,
+      next_attempt_at = now()
+  WHERE id = :id
+      AND status = 'refused';
+  ```
+
+  An email older than 24 hours gets one more try this way: any refusal makes it `refused` again.
+- Known gap: an address that Symfony's mailer itself rejects, such as `a..b@example.com`, never reaches the server. That isn't a refusal, so the email stays `pending` and logs an error every 5 minutes. Signup accepts such an address.
+- An email is marked `sent` only after the server has taken it. So it is sent twice (D-8) if, after the server took it, the worker crashes, the server's confirmation never arrives, or marking it `sent` fails.
 - The worker closes its connection to the mail server after each round, because one that died between rounds would cost the next email an attempt.
 - The check reads both numbers in one repeatable-read transaction, so holds taken during a rush don't look like differences. `app:counter:check` runs it by hand and exits with 1 if there is a difference.
 - `app:payments:check` is run by hand, in the same kind of transaction. It exits with 1 if a `paid` payment has neither a confirmed registration nor a refund, or if a `pending` payment and a `pending` registration don't come together, or if a refund is `refused`.
@@ -181,7 +198,8 @@ Until the answer arrives, the runner sees “We’re confirming your payment”,
 | The provider refuses a refund | Marks it `refused` and logs an error. The worker doesn’t try it again. Someone settles it by hand: after a 404, fix the cause and set it back to `pending`; after a 409, confirm that the money went back and set it to `sent` (see “Background worker”) |
 | Runner clicks Pay twice | The second request returns the first payment |
 | Runner closes the tab | The hold expires and the spot returns |
-| Email service is down | Emails wait in `outbox_emails`; registrations continue. Each email goes out within about 5 minutes of the service coming back |
+| Email service is down | Emails wait in `outbox_emails`; registrations continue. Emails that weren't tried yet go out within seconds of the service coming back, and one whose sending was cut off within about 5 minutes (D-29) |
+| The mail server refuses an email | After a 5xx code, marks it `refused` at once. After a 4xx code, retries it, and marks it `refused` if it is over 24 hours old. It logs an error and isn't tried again. Someone fixes the cause and sets it back to `pending` (see “Background worker”) |
 | A worker is down | Registrations continue. Without `app:worker`, overdue holds keep their spots; without `app:worker:external`, unanswered payments, refunds and emails wait |
 | Same participant is paid for twice at once from two accounts | One payment starts; the other is refused before it is charged (D-24) |
 
@@ -272,7 +290,7 @@ Each request gets an ID that appears in every log line it causes, as `extra.requ
 - Holds taken, expired and refused
 - Payments by result, and the age of the oldest `pending` one
 - Time spent waiting for database locks, and open connections
-- Busy PHP workers, unsent emails, and pending and refused refunds
+- Busy PHP workers, unsent and refused emails, and pending and refused refunds
 
 ## Load testing
 

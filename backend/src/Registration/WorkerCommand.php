@@ -65,26 +65,29 @@ final class WorkerCommand
     }
 
     /**
-     * Logs what is left for app:worker:external, and the refused refunds that wait for a person
-     * (NFR-12). This worker does it, so that the numbers keep coming, and growing, when the
+     * Logs what is left for app:worker:external, and the refused refunds and emails that
+     * wait for a person (NFR-12). This worker does it, so that the numbers keep coming, and growing, when the
      * other one is down.
      */
     private function reportWaitingWork(): void
     {
         $payments = $this->payments->backlog();
         $refunds = $this->refunds->backlog();
-        $refused = $this->refunds->refusedBacklog();
+        $refusedRefunds = $this->refunds->refusedBacklog();
         $emails = $this->outbox->backlog();
+        $refusedEmails = $this->outbox->refusedBacklog();
 
         $this->logger->info('Waiting work', [
             'pending_payments' => $payments->count,
             'oldest_pending_payment_seconds' => $payments->oldestSeconds,
             'pending_refunds' => $refunds->count,
             'oldest_pending_refund_seconds' => $refunds->oldestSeconds,
-            'refused_refunds' => $refused->count,
-            'oldest_refused_refund_seconds' => $refused->oldestSeconds,
+            'refused_refunds' => $refusedRefunds->count,
+            'oldest_refused_refund_seconds' => $refusedRefunds->oldestSeconds,
             'unsent_emails' => $emails->count,
             'oldest_unsent_email_seconds' => $emails->oldestSeconds,
+            'refused_emails' => $refusedEmails->count,
+            'oldest_refused_email_seconds' => $refusedEmails->oldestSeconds,
         ]);
     }
 }

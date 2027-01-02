@@ -43,16 +43,32 @@ final class Outbox
     }
 
     /**
-     * Emails that aren't sent yet, for the logs (NFR-12).
+     * Emails still to be sent, for the logs (NFR-12). Refused ones are in refusedBacklog().
      */
     public function backlog(): Backlog
     {
-        return Backlog::fromRow($this->db->fetchAssociative(<<<'SQL'
-            SELECT
-                count(*) AS count,
-                min(created_at) AS oldest
-            FROM outbox_emails
-            WHERE status = 'pending';
-            SQL), $this->clock->now());
+        return $this->backlogOf('pending');
+    }
+
+    /**
+     * Emails that wait for a person, for the logs (NFR-12).
+     */
+    public function refusedBacklog(): Backlog
+    {
+        return $this->backlogOf('refused');
+    }
+
+    private function backlogOf(string $status): Backlog
+    {
+        return Backlog::fromRow($this->db->fetchAssociative(
+            <<<'SQL'
+                SELECT
+                    count(*) AS count,
+                    min(created_at) AS oldest
+                FROM outbox_emails
+                WHERE status = :status;
+                SQL,
+            ['status' => $status],
+        ), $this->clock->now());
     }
 }

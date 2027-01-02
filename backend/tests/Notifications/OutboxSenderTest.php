@@ -106,7 +106,77 @@ final class OutboxSenderTest extends DatabaseTestCase
 
         self::assertSame(2, $this->sender->sendDue());
 
-        self::assertSame(['pending', 'pending', 'sent', 'sent'], $this->statuses());
+        self::assertSame(['pending', 'refused', 'sent', 'sent'], $this->statuses());
+    }
+
+    public function testAPermanentRefusalIsNotTriedAgainUntilSomeoneSetsItBack(): void
+    {
+        $this->queue('refused@example.com');
+        $this->transport->failure = new UnexpectedResponseException('made to fail', 550);
+        self::assertSame(0, $this->sender->sendDue());
+        self::assertSame(['refused'], $this->statuses());
+
+        $this->transport->failure = null;
+        $this->clock->sleep(3600);
+        self::assertSame(0, $this->sender->sendDue());
+        self::assertCount(1, $this->transport->attempts);
+
+        // next_attempt_at becomes the database's time, and the test clock is ahead of it.
+        $this->setBackToPending(1);
+        self::assertSame(1, $this->sender->sendDue());
+        self::assertSame(['sent'], $this->statuses());
+        self::assertSame([1], $this->attempts());
+    }
+
+    /**
+     * 4xx means "not now".
+     */
+    public function testATemporaryRefusalIsRetriedForADay(): void
+    {
+        $this->queue('later@example.com');
+        $queuedAt = $this->clock->now()->modify('-1 second');
+        $this->transport->failure = new UnexpectedResponseException('made to fail', 451);
+
+        $this->sender->sendDue();
+        $this->clock->sleep(14);
+        $this->sender->sendDue();
+        self::assertCount(1, $this->transport->attempts);
+        $this->clock->sleep(1);
+        $this->sender->sendDue();
+        self::assertCount(2, $this->transport->attempts);
+
+        // Exactly 24 hours old is not yet too old.
+        $this->clock->modify($queuedAt->modify('+24 hours')->format('Y-m-d H:i:s.u'));
+        $this->sender->sendDue();
+        self::assertCount(3, $this->transport->attempts);
+        self::assertSame(['pending'], $this->statuses());
+
+        $this->clock->sleep(300);
+        $this->sender->sendDue();
+        self::assertSame(['refused'], $this->statuses());
+
+        // An old email that someone sets back gets one more try.
+        $this->setBackToPending(1);
+        $this->sender->sendDue();
+        $this->clock->sleep(3600);
+        $this->sender->sendDue();
+        self::assertCount(5, $this->transport->attempts);
+        self::assertSame(['refused'], $this->statuses());
+    }
+
+    #[TestWith([new TransportException('made to fail')], 'no connection')]
+    #[TestWith([new UnexpectedResponseException('made to fail', 0)], 'closed without an answer')]
+    #[TestWith([new UnexpectedResponseException('made to fail', 421)], 'the server says it is closing')]
+    public function testAnUnreachableServerNeverRefusesAnEmailHoweverOld(\Throwable $failure): void
+    {
+        $this->queue('runner@example.com');
+        $this->clock->sleep(2 * 86400);
+        $this->transport->failure = $failure;
+
+        $this->sender->sendDue();
+
+        self::assertSame(['pending'], $this->statuses());
+        self::assertSame([1], $this->attempts());
     }
 
     public function testRoundEndsWhenTheServerIsUnreachable(): void
@@ -157,13 +227,13 @@ final class OutboxSenderTest extends DatabaseTestCase
      */
     public function testARoundTriesEachEmailOnceHoweverLongItTakes(): void
     {
-        $this->queue('refused@example.com', 'runner@example.com', 'other@example.com');
-        $this->transport->failures['refused@example.com'] = new UnexpectedResponseException('made to fail', 550);
+        $this->queue('later@example.com', 'runner@example.com', 'other@example.com');
+        $this->transport->failures['later@example.com'] = new UnexpectedResponseException('made to fail', 451);
         $this->transport->beforeAnswer = fn () => $this->clock->sleep(16);
 
         self::assertSame(2, $this->sender->sendDue());
 
-        self::assertSame(['refused@example.com', 'runner@example.com', 'other@example.com'], $this->transport->recipients());
+        self::assertSame(['later@example.com', 'runner@example.com', 'other@example.com'], $this->transport->recipients());
     }
 
     public function testStopsBetweenEmailsWhenAsked(): void
@@ -264,7 +334,7 @@ final class OutboxSenderTest extends DatabaseTestCase
     {
         static::getContainer()->get(RequestIdSubscriber::class)->runAs('the-request', fn () => $this->queue('runner@example.com'));
         foreach ([
-            new UnexpectedResponseException('550 No such user runner@example.com', 550),
+            new UnexpectedResponseException('451 Try runner@example.com later', 451),
             new TransportException('Lost while sending to runner@example.com'),
             new \RuntimeException('Cannot send to runner@example.com'),
             null,
@@ -276,12 +346,17 @@ final class OutboxSenderTest extends DatabaseTestCase
 
         $records = $this->appLogs();
         self::assertSame(
-            ['The mail server refused an email', 'Could not reach the mail server', 'Could not send an email', 'Sent an email'],
-            array_column($records, 'message'),
+            [
+                ['Warning', 'The mail server refused an email for now'],
+                ['Warning', 'Could not reach the mail server'],
+                ['Error', 'Could not send an email'],
+                ['Info', 'Sent an email'],
+            ],
+            array_map(fn (LogRecord $record): array => [$record->level->name, $record->message], $records),
         );
         self::assertSame(
             [
-                ['email_id' => 1, 'attempt' => 1, 'exception_class' => UnexpectedResponseException::class, 'smtp_code' => 550],
+                ['email_id' => 1, 'attempt' => 1, 'exception_class' => UnexpectedResponseException::class, 'smtp_code' => 451],
                 ['email_id' => 1, 'attempt' => 2, 'exception_class' => TransportException::class],
                 ['email_id' => 1, 'attempt' => 3, 'exception_class' => \RuntimeException::class],
                 ['email_id' => 1, 'attempt' => 4],
@@ -295,17 +370,37 @@ final class OutboxSenderTest extends DatabaseTestCase
         self::assertNull(static::getContainer()->get(RequestIdSubscriber::class)->currentRequestId());
     }
 
+    public function testARefusedEmailIsLoggedAsAnErrorOnce(): void
+    {
+        static::getContainer()->get(RequestIdSubscriber::class)->runAs('the-request', fn () => $this->queue('refused@example.com'));
+        $this->transport->failure = new UnexpectedResponseException('550 No such user refused@example.com', 550);
+
+        $this->sender->sendDue();
+        $this->clock->sleep(3600);
+        $this->sender->sendDue();
+
+        $records = $this->appLogs();
+        self::assertCount(1, $records);
+        self::assertSame(['Error', 'The mail server refused an email'], [$records[0]->level->name, $records[0]->message]);
+        self::assertSame(
+            ['email_id' => 1, 'attempt' => 1, 'exception_class' => UnexpectedResponseException::class, 'smtp_code' => 550],
+            $records[0]->context,
+        );
+        self::assertSame('the-request', $records[0]->extra['request_id']);
+        $this->assertNothingPrivateIsLogged();
+    }
+
     /**
-     * Symfony's own SMTP client, against a server that refuses one recipient.
+     * Symfony's own SMTP client, against a server that refuses two recipients.
      */
     public function testARefusalOverSmtpDoesNotEndTheRound(): void
     {
         $server = $this->startServer();
-        $this->queue('runner@example.com', 'refused@example.com', 'other@example.com');
+        $this->queue('runner@example.com', 'refused@example.com', 'later@example.com', 'other@example.com');
 
         self::assertSame(2, $this->senderOn($this->db, $this->smtp($server))->sendDue());
 
-        self::assertSame(['sent', 'pending', 'sent'], $this->statuses());
+        self::assertSame(['sent', 'refused', 'pending', 'sent'], $this->statuses());
         self::assertSame(['accepted runner@example.com', 'accepted other@example.com'], $this->accepted($server));
         self::assertSame(1, substr_count($server->getOutput(), 'connected'), 'One connection serves the whole round.');
         self::assertSame(550, $this->appLogs()[1]->context['smtp_code']);
@@ -321,7 +416,71 @@ final class OutboxSenderTest extends DatabaseTestCase
 
         self::assertSame(0, $this->senderOn($this->db, $transport)->sendDue());
 
+        self::assertSame([0, 0], $this->attempts());
+    }
+
+    /**
+     * A refusal of the connection says nothing about the emails, whatever its code.
+     */
+    #[TestWith(['554'])]
+    #[TestWith(['450'])]
+    public function testAServerThatTurnsConnectionsAwayCostsNoAttempt(string $greeting): void
+    {
+        $server = $this->startServer(0, $greeting);
+        $this->queue('runner@example.com', 'other@example.com');
+        $this->clock->sleep(2 * 86400);
+
+        self::assertSame(0, $this->senderOn($this->db, $this->smtp($server))->sendDue());
+
+        self::assertSame([0, 0], $this->attempts());
+        self::assertSame(['pending', 'pending'], $this->statuses());
+        self::assertSame(1, substr_count($server->getOutput(), 'connected'));
+        self::assertSame(['Could not reach the mail server'], array_column($this->appLogs(), 'message'));
+        self::assertSame((int) $greeting, $this->appLogs()[0]->context['smtp_code']);
+        $this->assertNothingPrivateIsLogged();
+    }
+
+    /**
+     * Symfony reconnects by itself after a number of emails, 100 by default.
+     */
+    public function testBeingTurnedAwayDuringARoundCostsNoAttempt(): void
+    {
+        $server = $this->startServer(0, '220', '554');
+        $this->queue('runner@example.com', 'other@example.com');
+        $transport = $this->smtp($server);
+        $transport->setRestartThreshold(1);
+
+        self::assertSame(1, $this->senderOn($this->db, $transport)->sendDue());
+
         self::assertSame([1, 0], $this->attempts());
+        self::assertSame(['sent', 'pending'], $this->statuses());
+    }
+
+    /**
+     * Symfony's transport can test a connection before an email, and quietly make a new one. A
+     * refusal of that connection would look like a refusal of the email.
+     */
+    public function testALostConnectionIsNotReplacedWhileSending(): void
+    {
+        $server = $this->startServer(0, 'drop', '554');
+        $this->queue('runner@example.com');
+
+        self::assertSame(0, $this->senderOn($this->db, $this->smtp($server))->sendDue());
+
+        self::assertSame(['pending'], $this->statuses());
+        self::assertSame(1, substr_count($server->getOutput(), 'connected'));
+    }
+
+    public function testDoesNotConnectWhenNothingIsDue(): void
+    {
+        $server = $this->startServer();
+        $sender = $this->senderOn($this->db, $this->smtp($server));
+        $this->queue('runner@example.com');
+        $sender->sendDue();
+
+        $sender->sendDue();
+
+        self::assertSame(1, substr_count($server->getOutput(), 'connected'));
     }
 
     #[TestWith(['dropped@example.com'])]
@@ -338,6 +497,17 @@ final class OutboxSenderTest extends DatabaseTestCase
         // The next round connects again.
         self::assertSame(1, $sender->sendDue());
         self::assertSame(['sent', 'pending', 'sent'], $this->statuses());
+    }
+
+    public function testAServerThatLeavesAfterAnEmailEndsTheRound(): void
+    {
+        $server = $this->startServer();
+        $this->queue('last@example.com', 'runner@example.com', 'other@example.com');
+
+        self::assertSame(1, $this->senderOn($this->db, $this->smtp($server))->sendDue());
+
+        self::assertSame(['sent', 'pending', 'pending'], $this->statuses());
+        self::assertSame([1, 1, 0], $this->attempts());
     }
 
     public function testASilentServerEndsTheRound(): void
@@ -449,11 +619,12 @@ final class OutboxSenderTest extends DatabaseTestCase
     }
 
     /**
-     * @param int $port 0 for any free one.
+     * @param int    $port         0 for any free one.
+     * @param string ...$greetings See smtp-server.php.
      */
-    private function startServer(int $port = 0): Process
+    private function startServer(int $port = 0, string ...$greetings): Process
     {
-        $server = new Process(['php', 'tests/Support/smtp-server.php', (string) $port], timeout: null);
+        $server = new Process(['php', 'tests/Support/smtp-server.php', (string) $port, ...$greetings], timeout: null);
         $server->start();
         $this->servers[] = $server;
         $server->waitUntil(fn (string $type, string $output): bool => str_contains($output, 'port '));
@@ -480,6 +651,21 @@ final class OutboxSenderTest extends DatabaseTestCase
     private function accepted(Process $server): array
     {
         return array_values(preg_grep('/^accepted /', explode("\n", $server->getOutput())));
+    }
+
+    /**
+     * The statement that docs/design.md gives for doing this by hand.
+     */
+    private function setBackToPending(int $id): void
+    {
+        $this->db->executeStatement(<<<'SQL'
+            UPDATE outbox_emails
+            SET status = 'pending',
+                attempts = 0,
+                next_attempt_at = now()
+            WHERE id = :id
+                AND status = 'refused';
+            SQL, ['id' => $id]);
     }
 
     /**

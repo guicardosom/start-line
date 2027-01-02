@@ -289,6 +289,8 @@ final class WorkerTest extends DatabaseTestCase
             'oldest_refused_refund_seconds' => null,
             'unsent_emails' => 0,
             'oldest_unsent_email_seconds' => null,
+            'refused_emails' => 0,
+            'oldest_refused_email_seconds' => null,
         ], $this->waitingWork($log));
 
         $this->makeWorkWait();
@@ -298,14 +300,15 @@ final class WorkerTest extends DatabaseTestCase
 
         $waiting = $this->waitingWork($log);
         self::assertSame(
-            [2, 1, 2, 3],
-            [$waiting['pending_payments'], $waiting['pending_refunds'], $waiting['refused_refunds'], $waiting['unsent_emails']],
+            [2, 1, 2, 3, 2],
+            [$waiting['pending_payments'], $waiting['pending_refunds'], $waiting['refused_refunds'], $waiting['unsent_emails'], $waiting['refused_emails']],
         );
         // The test itself may take a few seconds.
         self::assertEqualsWithDelta(300, $waiting['oldest_pending_payment_seconds'], 5);
         self::assertEqualsWithDelta(200, $waiting['oldest_pending_refund_seconds'], 5);
         self::assertEqualsWithDelta(400, $waiting['oldest_refused_refund_seconds'], 5);
         self::assertEqualsWithDelta(100, $waiting['oldest_unsent_email_seconds'], 5);
+        self::assertEqualsWithDelta(500, $waiting['oldest_refused_email_seconds'], 5);
     }
 
     public function testCounterCheckFindsDrift(): void
@@ -655,7 +658,7 @@ final class WorkerTest extends DatabaseTestCase
                 e.status,
                 now() - e.age * interval '1 second',
                 now()
-            FROM (VALUES ('pending', 100), ('pending', 20), ('pending', 10), ('sent', 900)) AS e (status, age);
+            FROM (VALUES ('pending', 100), ('pending', 20), ('pending', 10), ('sent', 900), ('refused', 500), ('refused', 50)) AS e (status, age);
             SQL);
     }
 

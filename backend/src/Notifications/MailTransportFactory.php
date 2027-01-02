@@ -26,6 +26,10 @@ final class MailTransportFactory
         $transport = Transport::fromDsn($dsn);
         if ($transport instanceof SmtpTransport && ($stream = $transport->getStream()) instanceof SocketStream) {
             $stream->setTimeout(self::TIMEOUT_SECONDS);
+            // Never test the connection before an email. If that failed, Symfony would connect
+            // again within send(), and a server that turns the connection away would look like one
+            // that refuses the email. OutboxSender connects before it takes an email.
+            $transport->setPingThreshold(\PHP_INT_MAX);
         }
 
         return $transport;
