@@ -60,7 +60,7 @@ the database also keeps the counter between 0 and the capacity.
 
 - **A slow provider misses the target by far.** Each payment keeps one of the 20 PHP
   workers waiting for 2 seconds, and everyone else queues for the rest. No money or spot is
-  lost. This isn't solved yet ([D-7](docs/decisions.md)).
+  lost. This isn't solved yet ([D-36](docs/decisions.md)).
 - **The 5 s rush misses it too:** the machine runs out of CPU. Keeping database connections
   between requests ([D-18](docs/decisions.md)) brought holds in that rush down from about
   7.6 s.
@@ -109,4 +109,5 @@ delivers none.
 | `backend/src/<Module>/` | One folder per module: `Accounts`, `Events`, `Registration`, `Payments`, `Notifications` |
 | `backend/src/Shared/` | Code that belongs to no module |
 | `backend/migrations/` | Every schema change |
+| `stand-ins/` | Local programs that play outside services, such as the payment provider |
 | `docker/`, `loadtest/` | Containers and load tests |

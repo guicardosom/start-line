@@ -29,11 +29,6 @@ D-36 (a separate PHP-FPM pool for payments).
 
 ## Tidying
 
-- `CLAUDE.md` (Layout and module rule) and the README layout leave out
-  `App\Payments`, `App\Notifications` and `stand-ins/`.
-- The README points the slow provider problem to D-7 instead of D-36.
-- The `PaymentStore` docblock says nothing else queries `payments`, but
-  `RefundService` does.
 - The refused email log line doesn't say whether the recipient was refused.
 - Comments: an overlong line in `WorkerCommand`, refused emails missing from one
   in `WorkerTest`, and `DATA` expecting 354 missing from `OutboxSender`.

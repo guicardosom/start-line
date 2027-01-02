@@ -9,7 +9,7 @@ use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Psr\Clock\ClockInterface;
 
 /**
- * The only code that queries the payments table.
+ * The queries on the payments table, apart from the join in RefundService.
  *
  * A payment is saved as pending before the provider is called (D-7), and becomes paid or
  * failed once.

@@ -30,14 +30,15 @@ PHP, Composer and k6 run in containers. Don't install them on my machine.
 - `backend/src/<Module>/` and `backend/tests/<Module>/`: one folder per module.
 - `backend/src/Shared/`: code that belongs to no module.
 - `backend/migrations/`: every schema change is a migration.
+- `stand-ins/`: small local programs that play outside services, such as the payment provider.
 - `docker/` and `loadtest/`: containers and load tests.
 
 ## Rules
 
 - Everything runs locally and costs nothing. No paid services.
 - One modular monolith. A module (`App\Accounts`, `App\Events`,
-  `App\Registration`) queries only its own tables and uses other modules
-  through their public classes.
+  `App\Registration`, `App\Payments`, `App\Notifications`) queries only its
+  own tables and uses other modules through their public classes.
 - `spots_taken` never exceeds `capacity`. Only `SpotCounter` changes it.
 - No external calls inside a database transaction.
 - Web requests reuse their database connection (D-18): never leave a `SET`
