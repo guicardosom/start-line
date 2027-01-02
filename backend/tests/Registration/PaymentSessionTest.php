@@ -5,7 +5,6 @@ namespace App\Tests\Registration;
 use App\Tests\Support\DatabaseTestCase;
 use App\Tests\Support\Fixtures;
 use App\Tests\Support\WebServer;
-use Symfony\Component\BrowserKit\Cookie;
 use Symfony\Component\BrowserKit\HttpBrowser;
 use Symfony\Component\HttpClient\HttpClient;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
@@ -19,6 +18,8 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
  */
 final class PaymentSessionTest extends DatabaseTestCase
 {
+    private const ACCOUNT = ['email' => 'runner@example.com', 'password' => 'a-long-test-password'];
+
     private ?WebServer $server = null;
 
     /** Keeps cookies between requests, as a runner's browser does. */
@@ -42,9 +43,8 @@ final class PaymentSessionTest extends DatabaseTestCase
         $this->browser = new HttpBrowser();
         $this->http = HttpClient::create();
 
-        $account = ['email' => 'runner@example.com', 'password' => 'a-long-test-password'];
-        $this->send('POST', '/accounts', $account + ['role' => 'runner'], 201);
-        $this->send('POST', '/sessions', $account, 204);
+        $this->send('POST', '/accounts', self::ACCOUNT + ['role' => 'runner'], 201);
+        $this->send('POST', '/sessions', self::ACCOUNT, 204);
         $this->orderId = $this->send('POST', '/holds', ['distanceId' => $distanceId], 201)['orderId'];
     }
 
@@ -89,14 +89,9 @@ final class PaymentSessionTest extends DatabaseTestCase
         $payment = $this->startPayment();
         $answer = $this->finishPayment($payment);
 
-        foreach ($payment->getHeaders()['set-cookie'] ?? [] as $header) {
-            $cookie = Cookie::fromString($header, $this->server->url);
-            if ('PHPSESSID' === $cookie->getName()) {
-                self::assertSame($sessionId, $cookie->getValue());
-                self::assertTrue($cookie->isHttpOnly());
-                self::assertSame('lax', strtolower((string) $cookie->getSameSite()));
-            }
-        }
+        // The browser keeps the cookie it has. One sent here could replace a newer one.
+        self::assertSame([], preg_grep('/\APHPSESSID=/', $payment->getHeaders()['set-cookie'] ?? []));
+        self::assertSame($sessionId, $this->sessionId());
 
         $registrations = $this->send('GET', '/registrations', null, 200);
         self::assertSame([$answer['registrationId']], array_column($registrations, 'id'));
@@ -137,6 +132,26 @@ final class PaymentSessionTest extends DatabaseTestCase
                 count(*)
             FROM sessions;
             SQL));
+    }
+
+    /**
+     * The payment's answer comes after the new sign-in, so it must not bring the old cookie.
+     */
+    public function testSigningInAgainWhilePayingKeepsTheNewSession(): void
+    {
+        $oldSessionId = $this->sessionId();
+        $payment = $this->startPayment();
+
+        // Another tab of the same browser.
+        $this->send('DELETE', '/sessions', null, 204);
+        $this->send('POST', '/sessions', self::ACCOUNT, 204);
+        $newSessionId = $this->sessionId();
+        self::assertNotSame($oldSessionId, $newSessionId);
+        self::assertTrue($this->isPaymentPending(), 'The payment ended before the second sign-in.');
+        $this->finishPayment($payment);
+
+        self::assertSame($newSessionId, $this->sessionId());
+        $this->send('GET', '/registrations', null, 200);
     }
 
     /**

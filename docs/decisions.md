@@ -475,13 +475,17 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 
 ### D-37: Close the session before calling the provider
 
-**Decision:** the payment request saves and closes the session before it starts the payment, and stops Symfony from writing it again with the response, by removing the request attribute `_security_firewall_run`. A waiting payment then holds one database connection instead of two.
+**Decision:** the payment request saves and closes the session before it starts the payment, and stops Symfony from writing it again with the response, by removing the request attribute `_security_firewall_run`. It also takes the session cookie that PHP queued out of the payment’s answer, and no other cookie, with `SessionUtils::popSessionCookie()`. A waiting payment then holds one database connection instead of two.
 
 **Alternatives:** close the session and let Symfony reopen it for its write; or keep it open and raise `max_connections`.
 
-**Why:** the session has a database connection of its own, and the 20 shared workers and the 30 payment workers planned for D-36, with two each, would reach the limit of 100. Reopening isn’t safe: when tried on Jan 2, 2027, a runner who signed out in another tab while paying was signed back in by the payment’s response. Skipping the write loses nothing, because the user hasn’t changed and closing the session already extends its 2 hours. `PaymentSessionTest` checks the one connection, the 2 hours and the sign-out. The effect on connections under load isn’t measured yet.
+**Why:** the session has a database connection of its own, and the 20 shared workers and the 30 payment workers planned for D-36, with two each, would reach the limit of 100. Reopening isn’t safe: when tried on Jan 2, 2027, a runner who signed out in another tab while paying was signed back in by the payment’s response. Skipping the write loses nothing, because the user hasn’t changed and closing the session already extends its 2 hours.
 
-**Cost:** it relies on an attribute that is internal to Symfony. If an upgrade renames it, the test of signing out while paying fails.
+The cookie is removed because PHP queues it when the session starts, and Symfony takes it out of an answer only while the session is still open. Left in, the late answer of a runner who signed out and in again in another tab would replace the new cookie with the old, dead one, and sign them out.
+
+`PaymentSessionTest` checks the one connection, the 2 hours, the sign-out and the new sign-in. In one run of the slow-provider load test before the pool, on Jan 2, 2027, peak connections were 39 instead of 42, and the median 22 instead of 41. The peak came from the requests queued behind the payments, which still use two each (`loadtest/results/2027-01-02-payment-pool.md`).
+
+**Cost:** it relies on an attribute and a class, `SessionUtils`, that are both internal to Symfony. If an upgrade changes the attribute, the test of signing out while paying fails; if it changes the class, the payment tests in `PaymentSessionTest` fail.
 
 **Revisit when:** Symfony changes how it writes the session, or `max_connections` can grow.
 
