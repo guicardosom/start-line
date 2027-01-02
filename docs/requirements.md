@@ -158,5 +158,8 @@ Version 1 passes when all seven scenarios give the expected result.
 | Switch distance | Move to another distance while keeping the current hold until the new one succeeds. It needs two holds at once, against SYS-2 | Version 1 passes its acceptance tests |
 | Waitlist | When expired holds free spots, offer them to people who were turned away, in order. It needs a queue, offers that expire and emails | Version 1 passes its acceptance tests |
 | Refund policies | Only organizers can cancel in version 1, so a full refund is a fair default | Runners can cancel for themselves |
+| Requeue a refused email | A command or screen to send it again. Until then, one SQL statement does it (D-27) | Later, after plan 2 |
+| Tell a runner their email was refused | Show it on the website, so they know they were never told (D-27) | Later, with the frontend |
+| Organizer view of runners never emailed | Lets an organizer contact them another way (D-27) | With participant management |
 | Results and timing | A separate problem: bulk uploads and heavy reading | Registration is stable |
 | Fundraising, marketing and discount codes | Not needed to register a runner | No plan yet |

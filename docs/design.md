@@ -299,6 +299,8 @@ k6 simulates the rush on the same computer: 5,000 signed-in runners compete for 
 | The event page is read far more than it changes | Browse requests dominate database time | Cache it for a few seconds; the counter still decides who gets a spot |
 | Response time hints whether an email has an account: an unknown email is answered faster than a wrong password | Timing many sign-ins separates the two | Check a dummy password hash when the email is unknown. Handle later |
 | Signup reveals whether an email has an account (409 `email_taken`), and `POST /accounts` has no rate limit while hashing a password on every request (about 0.28 s of CPU), so an anonymous client could use up the CPU and the PHP workers | Many signup requests; CPU and PHP workers busy | Limit it before any public demo |
+| Names with invisible characters, such as a zero-width space, pass the duplicate check | Two registrations that look the same | Remove format characters before comparing |
+| The external worker runs one job at a time, so slow emails delay settling payments and refunds | The waiting work grows while the mail server is slow | Limit how long a round may take, or give email its own process |
 
 ## Diagrams in text form
 

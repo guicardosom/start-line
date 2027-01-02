@@ -4,7 +4,7 @@ Dec 27, 2026 · @Gui
 
 ## Summary
 
-Twenty-five decisions shape version 1, and all of them are accepted. The [requirements](https://claude.ai/artifact/3sGQsMUeRL7cHSkNRWX6Wn) say what the system must do, and the [design document](https://claude.ai/artifact/HUhXGSVrKe728Q8JJh1sqL) shows how these decisions fit together.
+Thirty-four decisions shape version 1, and all of them are accepted. The [requirements](https://claude.ai/artifact/3sGQsMUeRL7cHSkNRWX6Wn) say what the system must do, and the [design document](https://claude.ai/artifact/HUhXGSVrKe728Q8JJh1sqL) shows how these decisions fit together.
 
 | ID | Decision | Status | Date |
 | --- | --- | --- | --- |
@@ -33,6 +33,15 @@ Twenty-five decisions shape version 1, and all of them are accepted. The [requir
 | D-23 | Use our own payment stand-in, behind an interface | Accepted | Jan 1, 2027 |
 | D-24 | Reserve the participant when payment starts | Accepted | Jan 1, 2027 |
 | D-25 | Let a payment that started in time finish | Accepted | Jan 1, 2027 |
+| D-26 | Mark a refused refund `refused` and leave it to a person | Accepted | Jan 1, 2027 |
+| D-27 | Mark a refused email `refused` and leave it to a person | Accepted | Jan 1, 2027 |
+| D-28 | End a background round after three unanswered calls | Accepted | Jan 1, 2027 |
+| D-29 | Wait up to 5 minutes between attempts to send an email | Accepted | Jan 1, 2027 |
+| D-30 | Keep request keys out of URLs and logs | Accepted | Jan 1, 2027 |
+| D-31 | Answer “pending” when a payment’s result can’t be saved | Accepted | Jan 1, 2027 |
+| D-32 | Only log a charge for a payment already marked `failed` | Accepted | Jan 1, 2027 |
+| D-33 | Build the mail transport ourselves | Accepted | Jan 1, 2027 |
+| D-34 | Keep one participant, and so one registration, per order, in the database | Accepted | Jan 1, 2027 |
 
 ## Architecture and stack
 
@@ -326,6 +335,114 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 **Cost:** a spot can be blocked for up to 12 minutes. A runner whose last payment fails after the 10 minutes loses the spot. The late payment rule (SYS-4) is still needed when settling takes longer.
 
 **Revisit when:** settling often takes longer than 2 minutes.
+
+### D-26: Mark a refused refund `refused` and leave it to a person
+
+**Decision:** a refund that the provider refuses (404 or 409) gets the status `refused` and is not tried again. The payment check fails while there is one, and the worker keeps reporting how many there are. After a 404, a person fixes the cause and sets it back to `pending`. After a 409, they confirm at the provider that the money went back and mark it `sent`.
+
+**Alternatives:** leave it `pending` and try again every 30 seconds.
+
+**Why:** trying again is unlikely to change the answer and logs an error each time. A separate status shows that money may still be owed.
+
+**Cost:** someone has to act by hand, and a wrong provider address would mark every due refund `refused`.
+
+**Revisit when:** using a real provider, whose refusals may sometimes be temporary.
+
+### D-27: Mark a refused email `refused` and leave it to a person
+
+**Decision:** an email that the mail server refuses permanently (5xx) gets the status `refused` at once. A temporary refusal (4xx) is retried, and becomes `refused` if the email is more than 24 hours old. An unreachable server never causes it, so the worker connects before it takes an email. The row is kept, and a person can set it back to `pending`.
+
+**Alternatives:** retry every email for ever; or give up after a number of attempts, which attempts made during an outage could use up.
+
+**Why:** an address that does not exist stays that way, and endless retries hide it.
+
+**Cost:** a server that rejects our sender address marks emails `refused` until they are put back by hand. A runner whose email is refused is not told.
+
+**Revisit when:** using a real mail service, which reports bounces itself.
+
+### D-28: End a background round after three unanswered calls
+
+**Decision:** when settling payments or sending refunds, a round ends after 3 calls in a row without an answer. It takes only items that were due when it started, so each is tried once at most. A round of emails follows the second rule, and ends as soon as the mail server can’t be reached.
+
+**Alternatives:** end at the first unanswered call, as the plan first said; or never end early.
+
+**Why:** one lost answer does not show that the provider is down, and ending there could delay hundreds of payments past the 5 minutes of NFR-3. Without a cut-off, a slow round can find its first items due again and never end.
+
+**Cost:** with the provider down, a round takes up to 15 seconds instead of 5. Many items that never get an answer still delay the ones behind them.
+
+**Revisit when:** the waiting work keeps growing while the provider is up.
+
+### D-29: Wait up to 5 minutes between attempts to send an email
+
+**Decision:** the wait after a failed attempt doubles from 15 seconds up to 5 minutes. After an outage, emails arrive within about 5 minutes.
+
+**Alternatives:** a longest wait of 4 minutes, which would keep every email within 5 minutes.
+
+**Why:** a few seconds over 5 minutes does not matter for a confirmation email.
+
+**Cost:** an email tried just before the server returns can take slightly longer than 5 minutes.
+
+**Revisit when:** a firm delivery time is required.
+
+### D-30: Keep request keys out of URLs and logs
+
+**Decision:** the key that identifies a charge is sent in the body (`POST /charges/close`), and a payment is saved with `ON CONFLICT (request_key) DO NOTHING`.
+
+**Alternatives:** put the key in the URL and catch the unique violation.
+
+**Why:** URLs appear in access logs and error messages, and PostgreSQL logs the value that broke a constraint.
+
+**Cost:** none of note.
+
+**Revisit when:** a real provider requires the key in the URL.
+
+### D-31: Answer “pending” when a payment’s result can’t be saved
+
+**Decision:** if saving the provider’s answer fails, the request answers 202 and logs the payment’s ID. The worker settles the payment.
+
+**Alternatives:** answer 500.
+
+**Why:** the runner may have been charged, and a 500 reads as a failed payment.
+
+**Cost:** a fault in our code looks like a slow payment to the runner, and shows only in the log.
+
+**Revisit when:** 202 answers rise without the provider being slow.
+
+### D-32: Only log a charge for a payment already marked `failed`
+
+**Decision:** if the provider reports a charge for a payment that is `failed`, log an error and change nothing.
+
+**Alternatives:** refund it automatically.
+
+**Why:** it can happen only if the provider breaks the promise of D-19, so a person should look.
+
+**Cost:** the log line is the only trace, and the payment check does not find it.
+
+**Revisit when:** it happens once.
+
+### D-33: Build the mail transport ourselves
+
+**Decision:** Symfony’s mailer service is off. The app builds the SMTP transport and gives it to the one class that sends email.
+
+**Alternatives:** use `MailerInterface`, Symfony’s usual service.
+
+**Why:** that service keeps every sent message in memory, which grows without limit in a worker. It also offers no setting for the 10-second timeout.
+
+**Cost:** Symfony’s mail events and profiler panel are not available.
+
+**Revisit when:** a Symfony upgrade removes both problems.
+
+### D-34: Keep one participant, and so one registration, per order, in the database
+
+**Decision:** unique constraints and a foreign key on `participants` and `registrations` stop an order having a second participant, or a registration using another order’s participant.
+
+**Alternatives:** check only in PHP.
+
+**Why:** rules that must never break belong in the database. It supports D-10.
+
+**Cost:** group checkout needs a migration that drops the one-per-order constraints.
+
+**Revisit when:** group checkout is built (plan 2b).
 
 ## Scope
 
