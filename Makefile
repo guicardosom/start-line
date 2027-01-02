@@ -29,7 +29,8 @@ down:
 migrate:
 	$(CONSOLE) doctrine:migrations:migrate --no-interaction --allow-no-migration
 
-# Needs "make up" first. Tests use their own database, app_test.
+# Needs "make up" first, and the payment stand-in running (the "payments" service, which
+# "make up" starts). Tests use their own database, app_test.
 test:
 	bash docker/tests/app-secret.sh
 	$(CONSOLE) doctrine:database:create --env=test --if-not-exists
