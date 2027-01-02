@@ -41,7 +41,8 @@ test:
 
 # Needs "make up" first. Empties and uses its own database, app_loadtest, and puts
 # the normal stack back afterwards. Exits with an error if a k6 threshold, the
-# counter check or the payments check fails.
+# counter check or the payments check fails, or if PostgreSQL refused a
+# connection attempt.
 RUNNERS ?= 5000
 SPOTS ?= 500
 ARRIVAL_SECONDS ?= 60

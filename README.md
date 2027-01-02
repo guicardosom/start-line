@@ -15,7 +15,8 @@ for a spot, with a payment stand-in, and the confirmation email. Killing the app
 a rush loses no payment.
 
 Known limit: when the payment provider takes longer to answer than the app waits (5 s),
-payments queue for up to about a minute and are confirmed later (see the results below).
+payments queue and are answered "pending". They are confirmed later if the provider can still
+settle them quickly; otherwise some runners may be refunded (see the results below).
 
 Not built yet: the organizer API and the React front end. There is no API for creating
 events yet, so a fresh install has none.
@@ -62,10 +63,9 @@ the database also keeps the counter between 0 and the capacity.
   ([D-36](docs/decisions.md)). When they shared 20 with everything else, the p95 of the event
   page was about 18 s. The longest payment now takes 5.5 to 5.7 s, within the limit of 10. The
   price is database connections: a peak of 54 or 55 of 100, up from 42.
-- **A provider slower than 5 s still hurts payments.** In one run, they queued for up to 54 s
-  and were answered "pending". All 500 were confirmed afterwards. In
-  a simulation, a provider that is also slow to settle them costs some runners their spot, with
-  a refund
+- **A provider slower than 5 s still hurts payments.** In one run, payment requests took up to
+  54 s and were answered "pending". All 500 were confirmed afterwards. In a simulation, a
+  provider that is also slow to settle them costs some runners their spot, with a refund
   ([risks](docs/design.md#a-provider-slower-than-5-seconds)).
 - **The 5 s rush misses the target:** the machine runs out of CPU. Keeping database connections
   between requests ([D-18](docs/decisions.md)) brought holds in that rush down from about

@@ -107,9 +107,9 @@ up to 30 seconds to pay.
   requests (D-18). The samples start at 21, before the first payment, and pass 50 once payments
   are under way. The middle sample, 52, is the 50 workers and 2 others. The samples count
   connections, not who holds them.
-- **Few sessions were open at once.** A request opens a second connection for its session only
-  while it uses it, and a payment closes it before it waits (D-37). The peak was 2 or 3 above the
-  middle sample.
+- **Likely, few sessions were open at once.** A request opens a second connection for its session
+  only while it uses it, and a payment closes it before it waits (D-37). The peak was 2 or 3 above
+  the middle sample.
 - **If all 50 workers had their session open at once,** there would be over 100 connections,
   more than the limit. No sample came near that. Samples are taken five times a second, so a very
   short peak could be missed.
@@ -130,7 +130,8 @@ The 55 s estimate is for a 5-second provider. In the run, the stand-in took 8 se
 charge, and the app stops waiting after 5, so each payment kept a worker for 5 seconds.
 
 The estimate of 75 counted the 50 workers, 20 sessions in the `www` pool, 2 background workers and
-a few short connections. The samples never showed that many sessions at once: event pages and
+a few short connections. No sample showed that many connections. The samples count connections,
+not sessions. The likely reason is that few sessions were open at once, because event pages and
 holds were answered in milliseconds.
 
 ## A fast provider, and one that never answers in time

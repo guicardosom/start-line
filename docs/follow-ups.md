@@ -1,8 +1,11 @@
-# Follow-ups from plan 2
+# Follow-ups
 
-Small items postponed while building payment and confirmation. The final review
-of the branch found that none of them blocks the merge. Larger items are
-elsewhere: "Deferred features" in `requirements.md` and "Risks" in `design.md`.
+Small postponed items. Larger items are elsewhere: "Deferred features" in
+`requirements.md` and "Risks" in `design.md`.
+
+Every section but "From the payment pool" comes from plan 2, building payment and
+confirmation. The final review of that branch found that none of those items
+blocks the merge.
 
 ## With a later plan or milestone
 
@@ -19,10 +22,15 @@ elsewhere: "Deferred features" in `requirements.md` and "Risks" in `design.md`.
 
 | Item | When |
 |---|---|
-| Run several copies of `app:worker:external`, so unanswered payments and emails clear faster. Each copy uses one more database connection while it works, and one to the mail server. First lengthen the 15-second first claim on an email: a slow mail server can take longer, and a second copy could send it again. It doesn't help while the provider never answers | With a real payment provider, or when payments stay `pending` for over 5 minutes |
+| Run several copies of `app:worker:external`, so unanswered payments and emails clear faster. Each copy uses one more database connection while it works, and one to the mail server. First lengthen the 15-second first claim on an email: a slow mail server can take longer, and a second copy could send it again. While the provider never answers, it doesn't help payments or refunds; emails still clear faster | With a real payment provider, or when payments stay `pending` for over 5 minutes |
 | `payment-pool.sh` shows the logs only when it exits with status 1 | Later |
 | `PaymentSessionTest` doesn't show the server's output when a connection is dropped | Later |
 | The number of payment workers, 30, is written in both `fpm-pool.conf` and `loadtest/common.sh` | Later |
+| Measure a rush of sign-ins while payments are slow | Later |
+| nginx's own 502 and 504 have no `X-Request-Id`, so they can't be matched to the app's log | Later |
+| nginx's connection slots (1024 per nginx process) are shared by both pools | Before running on a host with one or two CPUs |
+| `make test` doesn't check the real pool size of 30 | Later |
+| The payment route's `\d` also matches non-ASCII digits, which nginx's `[0-9]` doesn't send to the payment pool | Later |
 
 ## Tests
 

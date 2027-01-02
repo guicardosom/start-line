@@ -266,7 +266,7 @@ The body of `POST /orders/{id}/payments`:
 
 nginx sends the 502 and the 504 itself, so the runner **may have been charged**, or may still be: after a 504 the request waits in PHP-FPM’s queue and is processed later. Retry with the same `Idempotency-Key`: that never charges twice, and returns the real result once there is one.
 
-The hold’s 10 minutes are checked when PHP starts the payment, not when the runner clicks. A payment that queues past the end of its hold gets `hold_not_active`, and isn’t charged.
+The hold’s 10 minutes are checked when PHP starts the payment, not when the runner clicks. A payment that queues past the end of its hold gets `hold_not_active`, and isn’t charged. PHP also checks the sign-in when it takes the payment from the queue: if the runner signed out before that, the payment gets 401 and isn’t charged.
 
 A key that was used before gets the answer of its own payment. A new key on an order with a pending or paid payment gets that payment’s answer, even after the hold has ended. Neither calls the provider again. Only after a failed payment does a new key start another one.
 
@@ -322,7 +322,7 @@ k6 simulates the rush on the same computer: 5,000 signed-in runners compete for 
 | --- | --- | --- |
 | Runners queue for the counter row | Lock waits grow during the rush | One row per spot, or a waiting room |
 | A slow provider makes payments queue for their 30 PHP workers. They no longer take the workers of event pages and holds (D-36). Measured on Jan 2, 2027, with a 2-second provider: longest payment 5.5 to 5.7 seconds. A provider slower than the app waits is worse (see below) | Payment requests take over 10 seconds, or payments stay `pending` | For unsettled payments, run several copies of `app:worker:external` (`follow-ups.md`). For long queues, revisit D-36 |
-| Too many database connections; each of the 50 PHP workers keeps one open even when idle (D-18). The peak in the load test was 55 of 100 | Connection errors | Limit PHP workers or add a connection pooler. Not in transaction mode (such as PgBouncer’s) while the sign-in limiter uses `pg_advisory_lock`: the lock belongs to the database session, so it can be left held and hang sign-ins (D-15) |
+| Too many database connections; each of the 50 PHP workers keeps one open even when idle (D-18). The peak in the load test was 55 of 100, but it had no sign-ins, because the runners are signed in beforehand. A sign-in uses a third connection. Calculated, not measured: with every worker busy at once, 20 × 3 + 30 × 2 + 2 background workers = 122, more than 100. At the limit, a request that needs a new connection fails with 500, and nobody is wrongly charged | Connection errors | Limit PHP workers or add a connection pooler. Not in transaction mode (such as PgBouncer’s) while the sign-in limiter uses `pg_advisory_lock`: the lock belongs to the database session, so it can be left held and hang sign-ins (D-15) |
 | The counter drifts from the real rows | The counter check logs a difference | Fix the cause, then correct the counter |
 | The event page is read far more than it changes | Browse requests dominate database time | Cache it for a few seconds; the counter still decides who gets a spot |
 | Response time hints whether an email has an account: an unknown email is answered faster than a wrong password | Timing many sign-ins separates the two | Check a dummy password hash when the email is unknown. Handle later |
@@ -334,7 +334,7 @@ k6 simulates the rush on the same computer: 5,000 signed-in runners compete for 
 
 The app stops waiting after 5 seconds.
 
-**Payments queue.** 30 workers then finish 6 payments a second. In the load test's rush, the simulated longest wait is about 55 seconds, just inside nginx's 60, so a few runners could get a 504. One run on Jan 2, 2027 measured 54 seconds, with no 504. If everyone pays at once, the simulation gives about 79 seconds, and about 140 of 500 get the 504.
+**Payments queue.** 30 workers then finish 6 payments a second. In the load test's rush, the simulated longest wait is about 55 seconds, just inside nginx's 60, so a few runners could get a 504. In one run on Jan 2, 2027, payment requests took up to 54 seconds, with no 504. If everyone pays at once, the simulation gives about 79 seconds, and about 140 of 500 get the 504.
 
 **Unanswered payments wait for the worker.** They stay `pending`, although most were charged. One external worker settles them, one call at a time, and a round ends after 3 unanswered calls in a row (D-28). This table is a **simulation** of 500 pending payments:
 
