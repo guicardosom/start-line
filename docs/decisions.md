@@ -4,7 +4,7 @@ Dec 27, 2026 · @Gui
 
 ## Summary
 
-Thirty-four decisions shape version 1, and all of them are accepted. The [requirements](https://claude.ai/artifact/3sGQsMUeRL7cHSkNRWX6Wn) say what the system must do, and the [design document](https://claude.ai/artifact/HUhXGSVrKe728Q8JJh1sqL) shows how these decisions fit together.
+Thirty-six decisions shape version 1, and all of them are accepted. The [requirements](https://claude.ai/artifact/3sGQsMUeRL7cHSkNRWX6Wn) say what the system must do, and the [design document](https://claude.ai/artifact/HUhXGSVrKe728Q8JJh1sqL) shows how these decisions fit together.
 
 | ID | Decision | Status | Date |
 | --- | --- | --- | --- |
@@ -42,6 +42,8 @@ Thirty-four decisions shape version 1, and all of them are accepted. The [requir
 | D-32 | Only log a charge for a payment already marked `failed` | Accepted | Jan 1, 2027 |
 | D-33 | Build the mail transport ourselves | Accepted | Jan 1, 2027 |
 | D-34 | Keep one participant, and so one registration, per order, in the database | Accepted | Jan 1, 2027 |
+| D-35 | Keep emails in the external worker, with no time limit on a round | Accepted | Jan 1, 2027 |
+| D-36 | Pay through a separate PHP-FPM pool | Accepted | Jan 1, 2027 |
 
 ## Architecture and stack
 
@@ -445,6 +447,30 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 **Cost:** group checkout needs a migration that drops the one-per-order constraints.
 
 **Revisit when:** group checkout is built (plan 2b).
+
+### D-35: Keep emails in the external worker, with no time limit on a round
+
+**Decision:** the external worker keeps sending emails, and a round sends every due email.
+
+**Alternatives:** stop a round after about 10 seconds; or give email its own worker process.
+
+**Why:** a round of 500 emails took 22 seconds on Jan 1, 2027 (`loadtest/results/2027-01-01-payments.md`), small against the 5 minutes of NFR-3.
+
+**Cost:** settling payments and refunds waits while emails are sent, longer with a slower mail server.
+
+**Revisit when:** a real mail server is used, or payments wait more than a minute behind emails.
+
+### D-36: Pay through a separate PHP-FPM pool
+
+**Decision:** payment requests get their own PHP-FPM workers, so a slow provider can’t take those that serve event pages and holds. A follow-up plan after plan 2 builds and measures it. This settles the “revisit when” of D-7.
+
+**Alternatives:** move the provider call to the worker, and have the browser poll for the result.
+
+**Why:** with a provider that takes 2 seconds, 20 shared workers missed NFR-5 (D-7). The worker runs one call at a time, so 500 payments would need about 17 minutes, or dozens of workers.
+
+**Cost:** more processes and database connections, and payments can still queue behind each other. Not built or tested yet.
+
+**Revisit when:** the load test still misses NFR-5 with the pool, or payments queue for too long.
 
 ## Scope
 
