@@ -29,8 +29,9 @@ services:
       file: compose.yaml
       service: payments
     environment:
-      # One per PHP-FPM worker, so that the stand-in is never what payments wait for.
-      PHP_CLI_SERVER_WORKERS: "${LOADTEST_WORKERS:-60}"
+      # As in compose.yaml, and not tied to WORKERS: with only as many processes as the app has
+      # workers, slow payments could be waiting for the stand-in instead.
+      PHP_CLI_SERVER_WORKERS: "60"
 
   mail-loadtest:
     extends:

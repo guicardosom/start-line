@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Once a second, prints one line about the database until it is stopped:
+# Five times a second, prints one line about the database until it is stopped:
 #   time|sessions waiting for a lock|connections|idle in a transaction|what active sessions wait for
 # "connections" counts every client connection, this one included; it is what
 # max_connections limits. It keeps one connection open, so it can't be locked
@@ -45,5 +45,5 @@ SELECT
     )
 FROM pg_stat_activity
 WHERE backend_type = 'client backend'
-\watch 1
+\watch 0.2
 SQL

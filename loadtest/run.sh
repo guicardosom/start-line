@@ -77,6 +77,12 @@ bash loadtest/lock-waits.sh stop
 wait "$sampler" 2> /dev/null || true
 sampler=''
 
+# A connection that PostgreSQL refuses is too short-lived for the sampler, so count them in its
+# log. This comes before the queries below, which fail if every connection is still taken.
+compose logs --no-log-prefix --since "$started" db > "$OUT/db.log" 2>&1
+refused=$(grep -cE 'too many clients already|remaining connection slots' "$OUT/db.log" || true)
+echo "refused connections: $refused"
+
 echo "--- Results"
 sql "SELECT
     calls,
@@ -98,6 +104,7 @@ compose logs --no-log-prefix --since "$started" app > "$OUT/app.log" 2>&1
   echo "max_connections: $max_connections"
   awk -F'|' '$2 ~ /^[0-9]+$/ { n++; if ($2 > locks) locks = $2; if ($3 > conns) conns = $3 }
     END { printf "peak connections: %d\npeak lock waits: %d\nsamples: %d\n", conns, locks, n }' "$OUT/lock-waits.txt"
+  echo "refused connections: $refused"
   echo "sampler running until the end: $sampler_alive"
   echo "resource sampler running until the end: $resource_sampler_alive"
   # Includes the connections of this script and of the two workers.
@@ -168,4 +175,4 @@ console app:payments:check | tee "$OUT/payments-check.txt" || payments_check_sta
 echo "counter check exit code: $check_status, payments check exit code: $payments_check_status, k6 exit code: $k6_status" | tee -a "$OUT/summary.txt"
 echo "Results are in $OUT"
 
-[ "$k6_status" = 0 ] && [ "$check_status" = 0 ] && [ "$payments_check_status" = 0 ] && [ "$pay_status" = 0 ] && [ "$sampler_alive" = yes ] && [ "$resource_sampler_alive" = yes ]
+[ "$k6_status" = 0 ] && [ "$check_status" = 0 ] && [ "$payments_check_status" = 0 ] && [ "$pay_status" = 0 ] && [ "$sampler_alive" = yes ] && [ "$resource_sampler_alive" = yes ] && [ "$refused" = 0 ]
