@@ -67,3 +67,114 @@ to the connections by itself.
   second slower than the three before. The quickest payment took the same time in all four (2.02 s), so
   closing the session doesn't make a payment slower. Runners pay after a random wait, so runs differ,
   but one run can't show whether that explains the second.
+
+## With the pool
+
+The application and the load test scripts are at `470e0c9`: payments have 30 PHP-FPM workers of
+their own (D-36), and the other requests keep 20. `max_connections` is 100, and the computer and
+the stand-in are the same. The command is the one in "Before". Three runs:
+
+| | Run 1 | Run 2 | Run 3 | Target |
+| --- | --- | --- | --- | --- |
+| p95 `GET /events/{id}` | 4.07 ms | 4.12 ms | 4.08 ms | under 1 s (NFR-5) |
+| p95 `POST /holds` | 12.80 ms | 12.58 ms | 12.37 ms | under 1 s (NFR-5) |
+| p95 payment | 5.38 s | 5.29 s | 5.26 s | |
+| Longest payment | 5.67 s | 5.60 s | 5.48 s | under 10 s (NFR-17) |
+| Event and hold requests over 1 s | 0% | 0% | 0% | |
+| Failed requests | 0% | 0% | 0% | |
+| Peak connections | 54 | 54 | 55 | under 97 |
+| Refused connection attempts | 0 | 0 | 0 | 0 |
+| Confirmed registrations | 500 | 500 | 500 | 500 |
+| Charges / `paid` payments | 500 / 500 | 500 / 500 | 500 / 500 | equal |
+| Counter and payments checks | clean | clean | clean | clean |
+| Result | pass | pass | pass | |
+
+**NFR-5 and NFR-17 are met in this rush:** a provider that takes 2 seconds, and runners who take
+up to 30 seconds to pay.
+
+### Connections in the three stages
+
+| | Before (3 runs) | Session closed (1 run) | With the pool (3 runs) |
+| --- | --- | --- | --- |
+| Peak connections | 42, 42, 42 | 39 | 54, 54, 55 |
+| Connections in the middle sample (median) | 41, 41, 41 | 22 | 52, 52, 52 |
+| Samples with 40 connections or more | 76%, 77%, 76% | 0% | 92%, 92%, 92% |
+| Refused connection attempts | 0, 0, 0 | 0 | 0, 0, 0 |
+
+- **The pool costs connections.** The middle sample rose from 22 to 52 and the peak from 39 to
+  54 or 55, which is 12 or 13 more than before either change.
+- **The count fits one connection for each worker.** Each of the 50 workers keeps one open between
+  requests (D-18). The samples start at 21, before the first payment, and pass 50 once payments
+  are under way. The middle sample, 52, is the 50 workers and 2 others. The samples count
+  connections, not who holds them.
+- **Few sessions were open at once.** A request opens a second connection for its session only
+  while it uses it, and a payment closes it before it waits (D-37). The peak was 2 or 3 above the
+  middle sample.
+- **If all 50 workers had their session open at once,** there would be over 100 connections,
+  more than the limit. No sample came near that. Samples are taken five times a second, so a very
+  short peak could be missed.
+
+### Estimates and measurements
+
+The estimates are from the design document
+(`docs/superpowers/specs/2027-01-02-payment-pool-design.md`). The payment times there are
+simulated, averaged over 200 runs of the rush.
+
+| | Estimated | Measured |
+| --- | --- | --- |
+| Longest payment, provider takes 2 s | about 5 s | 5.67, 5.60 and 5.48 s |
+| Longest payment, provider never answers a charge in time | about 55 s | 54.33 s (1 run) |
+| Peak connections | about 75 | 54, 54 and 55 |
+
+The 55 s estimate is for a 5-second provider. In the run, the stand-in took 8 seconds to answer a
+charge, and the app stops waiting after 5, so each payment kept a worker for 5 seconds.
+
+The estimate of 75 counted the 50 workers, 20 sessions in the `www` pool, 2 background workers and
+a few short connections. The samples never showed that many sessions at once: event pages and
+holds were answered in milliseconds.
+
+## A fast provider, and one that never answers in time
+
+One run each, with the pool, and the same command with `TOKEN=tok_ok` or `TOKEN=tok_timeout`. With
+`tok_timeout` the stand-in charges, answers too late, and answers `close` at once.
+
+| | `tok_ok` | `tok_timeout` |
+| --- | --- | --- |
+| p95 `GET /events/{id}` | 4.03 ms | 4.02 ms |
+| p95 `POST /holds` | 12.25 ms | 12.34 ms |
+| p95 payment | 26.82 ms | 52.86 s |
+| Longest payment | 43 ms | 54.33 s |
+| Payment answers | 500 × 200 | 500 × 202 |
+| 504 / 502 answers | 0 / 0 | 0 / 0 |
+| Peak connections | 55 | 54 |
+| Refused connection attempts | 0 | 0 |
+| Confirmed registrations | 500 | 500 |
+| Charges / `paid` payments / refunds | 500 / 500 / 0 | 500 / 500 / 0 |
+| Counter and payments checks | clean | clean |
+| Result | pass | **fail: payment time**, as expected |
+
+- **A fast provider is as before.** On Jan 1, 2027, the event page and holds had a p95 of about 4
+  and 12 ms (`2027-01-01-payments.md`).
+- **`tok_timeout` fails only the 10-second payment threshold.** NFR-17 is about a 2-second
+  provider. Every payment was answered 202 `pending`.
+- **There were no 504s.** The longest request took 54.33 s, under nginx's 60.
+- **Every charge ended in a registration.** Nothing was pending 39 s after the script began to
+  wait at the end of the rush. The stand-in had 500 charges, 500 payments were `paid` and none
+  `failed`, and 500 registrations were confirmed, with no refunds. `app:payments:check` passed. The
+  longest payment took 60.7 s from start to finish.
+
+## Crash and abandoned checkouts
+
+One run each of `make crashtest` and `make abandontest`, with the pool. Both passed.
+
+- **Crash:** 50 payments and 33 emails were pending at the crash, and all 50 of those payments had
+  been charged. Nothing was pending 21 s after the script began to wait. 456 payments were
+  `paid` and 456 registrations confirmed. The crash caused no refunds, so this run says nothing
+  about refunds.
+- **Abandoned checkouts:** the 200 abandoned spots were taken again between 5.8 and 6.8 s after
+  their holds expired.
+
+## Limits of these numbers
+
+Everything ran on one computer, with a local stand-in, so these aren't production numbers. The
+`tok_ok` and `tok_timeout` runs were made once, not three times. Connections are samples.
