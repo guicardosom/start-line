@@ -10,6 +10,7 @@ make loadtest ARRIVAL_SECONDS=5  # harder
 make loadtest WORKERS=20 MAX_CONNECTIONS=100   # without the load test tuning
 make loadtest PAY=1 TOKEN=tok_ok THINK_SECONDS=30   # runners who get a spot also pay (AT-1)
 make crashtest                   # kill the app and the workers during a rush (AT-5)
+make abandontest                 # some holders never pay; others take their spots (AT-3)
 ```
 
 It switches the stack to the load test config (`compose.loadtest.yaml`), uses its
@@ -54,6 +55,16 @@ down are expected. It passes when, within 5 minutes of the rush ending:
 
 It also fails if no payment was pending at the crash, or if no new payment was saved after
 the restart, because such a run proves nothing.
+
+## The abandoned checkouts test
+
+`make abandontest` lets 500 runners take all 500 spots, of whom 300 pay and 200 walk
+away. 500 other runners then ask for a spot every 1 to 2 seconds. A hold lasts 10
+minutes, so the script moves the expiry of the 200 abandoned holds to 30 seconds ahead
+in the database. The worker still has to expire them itself. It passes when exactly 200
+of the waiting runners get a spot, none before the holds expired and none more than 30
+seconds after (NFR-7), and the counter and payments checks find nothing. It writes to
+`loadtest/out/<time>-abandon/`.
 
 ## Raw output
 

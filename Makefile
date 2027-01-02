@@ -4,7 +4,7 @@ export HOST_GID := $(shell id -g)
 
 CONSOLE := docker compose exec app php bin/console
 
-.PHONY: up down migrate test loadtest crashtest
+.PHONY: up down migrate test loadtest crashtest abandontest
 
 # The last step: PHP-FPM sees code changes on the next request, the workers only after a restart.
 up: backend/.env.local
@@ -58,3 +58,8 @@ loadtest: backend/.env.local
 # command line, such as "make crashtest RUNNERS=1000", reaches it through the environment.
 crashtest: backend/.env.local
 	bash loadtest/crash-test.sh
+
+# Needs "make up" first. Every spot is held and some holders never pay: checks that other
+# runners can take those spots in time (AT-3).
+abandontest: backend/.env.local
+	bash loadtest/abandon-test.sh

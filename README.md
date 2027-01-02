@@ -92,7 +92,8 @@ make down     # stop
 The app runs at http://localhost:8080; `GET /health` checks that it is up.
 Emails go to a local catcher, Mailpit, which shows them at http://localhost:8025 and
 delivers none.
-`make loadtest` runs the rush, and `make crashtest` kills the app during one. Both are described in
+`make loadtest` runs the rush, `make crashtest` kills the app during one, and `make abandontest`
+checks that abandoned spots can be taken again. All are described in
 [loadtest/results/README.md](loadtest/results/README.md).
 
 ## Documentation
