@@ -35,7 +35,9 @@ final class WebServer
     {
         $address = '127.0.0.1:'.self::freePort();
         $process = new Process(
-            ['php', '-S', $address, '-t', 'public', 'public/index.php'],
+            // The two "-d" settings keep arguments, such as names and tokens, out of stack traces,
+            // and errors out of the answers. They go to stderr instead.
+            ['php', '-d', 'zend.exception_ignore_args=1', '-d', 'display_errors=0', '-S', $address, '-t', 'public', 'public/index.php'],
             \dirname(__DIR__, 2),
             [
                 'APP_ENV' => 'dev',
@@ -69,6 +71,15 @@ final class WebServer
         $server->stop();
 
         throw new \RuntimeException('The web server did not start. '.$process->getErrorOutput());
+    }
+
+    /**
+     * What the server has written to stderr so far: its request log, the app's log and PHP's
+     * errors. It can quote what a request sent, so redact it before showing it.
+     */
+    public function errorOutput(): string
+    {
+        return $this->process->getErrorOutput();
     }
 
     /**

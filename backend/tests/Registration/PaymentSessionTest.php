@@ -20,6 +20,9 @@ final class PaymentSessionTest extends DatabaseTestCase
 {
     private const ACCOUNT = ['email' => 'runner@example.com', 'password' => 'a-long-test-password'];
 
+    /** The stand-in answers this token after 2 seconds. */
+    private const TOKEN = 'tok_slow';
+
     private ?WebServer $server = null;
 
     /** Keeps cookies between requests, as a runner's browser does. */
@@ -29,6 +32,9 @@ final class PaymentSessionTest extends DatabaseTestCase
     private HttpClientInterface $http;
 
     private int $orderId;
+
+    /** @var list<string> The keys sent so far, to redact them from failure messages. */
+    private array $requestKeys = [];
 
     protected function setUp(): void
     {
@@ -76,8 +82,8 @@ final class PaymentSessionTest extends DatabaseTestCase
             );
         } while (1 !== $connections && microtime(true) < $deadline);
 
-        self::assertTrue($this->isPaymentPending(), 'The payment ended before the connections were counted.');
-        self::assertSame(1, $connections);
+        self::assertTrue($this->isPaymentPending(), 'The payment ended before the connections were counted.'.$this->diagnostics($payment));
+        self::assertSame(1, $connections, $this->diagnostics($payment));
 
         $this->finishPayment($payment);
     }
@@ -123,7 +129,7 @@ final class PaymentSessionTest extends DatabaseTestCase
 
         // Another tab of the same browser.
         $this->send('DELETE', '/sessions', null, 204);
-        self::assertTrue($this->isPaymentPending(), 'The payment ended before the sign-out.');
+        self::assertTrue($this->isPaymentPending(), 'The payment ended before the sign-out.'.$this->diagnostics($payment));
         $this->finishPayment($payment);
 
         $this->send('GET', '/registrations', null, 401);
@@ -147,7 +153,7 @@ final class PaymentSessionTest extends DatabaseTestCase
         $this->send('POST', '/sessions', self::ACCOUNT, 204);
         $newSessionId = $this->sessionId();
         self::assertNotSame($oldSessionId, $newSessionId);
-        self::assertTrue($this->isPaymentPending(), 'The payment ended before the second sign-in.');
+        self::assertTrue($this->isPaymentPending(), 'The payment ended before the second sign-in.'.$this->diagnostics($payment));
         $this->finishPayment($payment);
 
         self::assertSame($newSessionId, $this->sessionId());
@@ -160,25 +166,22 @@ final class PaymentSessionTest extends DatabaseTestCase
      */
     private function startPayment(): ResponseInterface
     {
+        $this->requestKeys[] = $requestKey = bin2hex(random_bytes(16));
         $response = $this->http->request('POST', $this->server->url.'/orders/'.$this->orderId.'/payments', [
             'headers' => [
                 // New every time: the stand-in answers a key it knows at once.
-                'Idempotency-Key' => bin2hex(random_bytes(16)),
+                'Idempotency-Key' => $requestKey,
                 'Cookie' => 'PHPSESSID='.$this->sessionId(),
             ],
-            'json' => array_merge(Fixtures::paymentBody(), ['paymentToken' => 'tok_slow']),
+            'json' => array_merge(Fixtures::paymentBody(), ['paymentToken' => self::TOKEN]),
         ]);
 
         $deadline = microtime(true) + 10;
         do {
-            // HttpClient only makes progress while it is asked for the response.
-            foreach ($this->http->stream($response, 0.02) as $chunk) {
-                if ($chunk->isTimeout() || $chunk->isLast()) {
-                    break;
-                }
-            }
-        } while (!$this->isPaymentPending() && microtime(true) < $deadline);
-        self::assertTrue($this->isPaymentPending(), 'No payment started waiting.');
+            $answered = $this->hasAnswered($response);
+            $pending = $this->isPaymentPending();
+        } while (!$pending && !$answered && microtime(true) < $deadline);
+        self::assertTrue($pending, 'No payment started waiting.'.$this->diagnostics($response));
 
         return $response;
     }
@@ -190,12 +193,68 @@ final class PaymentSessionTest extends DatabaseTestCase
      */
     private function finishPayment(ResponseInterface $payment): array
     {
-        self::assertSame(200, $payment->getStatusCode(), $payment->getContent(false));
+        // Waits for the answer.
+        $status = $payment->getStatusCode();
+        $payment->getContent(false);
+        self::assertSame(200, $status, $this->diagnostics($payment));
         $this->browser->getCookieJar()->updateFromSetCookie($payment->getHeaders()['set-cookie'] ?? [], $this->server->url);
         $answer = $payment->toArray();
-        self::assertSame('confirmed', $answer['status']);
+        self::assertSame('confirmed', $answer['status'], $this->diagnostics($payment));
 
         return $answer;
+    }
+
+    /**
+     * Also moves the request along: HttpClient only makes progress while it is asked for the
+     * response, for at most 20 ms here.
+     */
+    private function hasAnswered(ResponseInterface $response): bool
+    {
+        foreach ($this->http->stream($response, 0.02) as $chunk) {
+            if ($chunk->isTimeout()) {
+                return false;
+            }
+            if ($chunk->isFirst()) {
+                // Once it is read, an error status no longer throws from this loop.
+                $response->getStatusCode();
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * For a failure message: what the server wrote, and the payment's answer if it has one.
+     */
+    private function diagnostics(?ResponseInterface $payment = null): string
+    {
+        $text = "\nWeb server error output:\n".$this->server->errorOutput();
+        if (null !== $payment && $this->hasAnswered($payment)) {
+            $text .= "\nPayment answer: ".$payment->getStatusCode().' '.$payment->getContent(false);
+        }
+
+        return $this->redact($text);
+    }
+
+    /**
+     * Security: Test output is kept in CI logs, so no email, name, password, token or request
+     * key goes into it, even though these are made up. Pass every server text through here.
+     */
+    private function redact(string $text): string
+    {
+        $body = Fixtures::paymentBody();
+        $secrets = [
+            self::ACCOUNT['email'],
+            self::ACCOUNT['password'],
+            $body['participant']['name'],
+            $body['participant']['emergencyContact']['name'],
+            $body['participant']['emergencyContact']['phone'],
+            self::TOKEN,
+            ...$this->requestKeys,
+        ];
+
+        // Ignoring case, which also covers the normalized names.
+        return str_ireplace($secrets, '[redacted]', $text);
     }
 
     private function isPaymentPending(): bool
@@ -229,7 +288,11 @@ final class PaymentSessionTest extends DatabaseTestCase
         null === $body ? $this->browser->request($method, $url) : $this->browser->jsonRequest($method, $url, $body);
 
         $response = $this->browser->getInternalResponse();
-        self::assertSame($expectedStatus, $response->getStatusCode(), $response->getContent());
+        self::assertSame(
+            $expectedStatus,
+            $response->getStatusCode(),
+            $this->redact('Answer: '.$response->getStatusCode().' '.$response->getContent()).$this->diagnostics(),
+        );
 
         return '' === $response->getContent() ? null : json_decode($response->getContent(), true, flags: \JSON_THROW_ON_ERROR);
     }
