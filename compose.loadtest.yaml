@@ -7,7 +7,7 @@ services:
       # Like production (debug off, compiled cache), with the database app_loadtest.
       # backend/.env.loadtest has the rest.
       APP_ENV: loadtest
-      # PHP-FPM workers; fpm-loadtest.conf reads it.
+      # PHP-FPM workers in the "www" pool; fpm-loadtest.conf reads it.
       LOADTEST_WORKERS: "${LOADTEST_WORKERS:-60}"
     volumes:
       - ./loadtest:/loadtest
@@ -43,12 +43,12 @@ services:
 
   db:
     # The same as compose.yaml except max_connections: a command can't be merged,
-    # only replaced. 60 PHP workers can use two connections each.
+    # only replaced. 60 "www" workers and 30 payment workers can use two connections each.
     # "make loadtest" can lower it to the normal 100 (MAX_CONNECTIONS).
     command:
       - postgres
       - -c
-      - max_connections=${LOADTEST_MAX_CONNECTIONS:-150}
+      - max_connections=${LOADTEST_MAX_CONNECTIONS:-200}
       - -c
       - log_lock_waits=on
       - -c

@@ -22,8 +22,9 @@ if PostgreSQL refused a connection attempt.
 Each run also gets its own payment stand-in and email catcher, new and empty, and
 removes them afterwards. The development ones, and their data, are not touched.
 
-`WORKERS` (default 60) and `MAX_CONNECTIONS` (default 150) set PHP-FPM workers and
-PostgreSQL's limit; the script checks what is really running.
+`WORKERS` (default 60) sets the PHP-FPM workers for everything but payments, and
+`MAX_CONNECTIONS` (default 200) PostgreSQL's limit. Payments have 30 workers of their own,
+in every stack. The script checks what is really running.
 
 ## Paying
 
@@ -46,8 +47,8 @@ third after 2 seconds, and a third are charged but answered with an error (`tok_
 Ten seconds in, it kills the app and both workers with SIGKILL and starts them again. Then
 it restarts nginx, which looks up the app's address only when it starts. Whether the site
 would recover without that is not tested. It
-uses the normal stack's 20 workers and 100 connections. Requests that fail while the app is
-down are expected. It passes when, within 5 minutes of the rush ending:
+uses the normal stack's 20 workers, 30 payment workers and 100 connections. Requests that
+fail while the app is down are expected. It passes when, within 5 minutes of the rush ending:
 
 - no payment, refund or email is pending
 - the counter check and the payments check find nothing
@@ -76,7 +77,7 @@ ignores. With `PAY=1` the token and the thinking time are added to the name.
 | File | Contents |
 | --- | --- |
 | `k6.txt` | Thresholds and latencies |
-| `summary.txt` | Workers, `max_connections`, peak connections, refused connection attempts, peak lock waits, connections opened, errors |
+| `summary.txt` | Workers of both pools, `max_connections`, peak connections, refused connection attempts, peak lock waits, connections opened, errors |
 | `lock-waits.txt` | Five times a second: time, lock waits, connections, idle in transaction, wait events |
 | `resources.txt` | Five times a second: CPU time and memory of each container, from its cgroup files, and of the machine |
 | `resources-summary.txt` | Peak and average CPU during the rush, peak memory, swap, k6's iterations and virtual users |
@@ -93,7 +94,7 @@ the crash, and `rows.txt` the counts at the end.
 ## Recording a run
 
 Add a file here named `YYYY-MM-DD-<what changed>.md`. Change one thing at a time
-and compare with the previous file. Every entry records the PHP worker count,
+and compare with the previous file. Every entry records the PHP worker counts,
 `max_connections` and the peak number of connections seen. Results describe the
 computer they ran on; they are not a claim about production capacity.
 

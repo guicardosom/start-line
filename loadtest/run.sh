@@ -106,6 +106,7 @@ compose logs --no-log-prefix --since "$started" nginx > "$OUT/nginx.log" 2>&1
 compose logs --no-log-prefix --since "$started" app > "$OUT/app.log" 2>&1
 {
   echo "PHP-FPM workers: $workers"
+  echo "PHP-FPM payment workers: $payment_workers"
   echo "max_connections: $max_connections"
   awk -F'|' '$2 ~ /^[0-9]+$/ { n++; if ($2 > locks) locks = $2; if ($3 > conns) conns = $3 }
     END { printf "peak connections: %d\npeak lock waits: %d\nsamples: %d\n", conns, locks, n }' "$OUT/lock-waits.txt"
