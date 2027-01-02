@@ -46,17 +46,17 @@
 
 **Files:** Modify `loadtest/rush.js`, `loadtest/run.sh`, `loadtest/common.sh`, `loadtest/lock-waits.sh`, `compose.loadtest.yaml`, `compose.yaml`, `loadtest/results/README.md`. Create `loadtest/results/2027-01-02-payment-pool.md`.
 
-**Produces:** in `summary.txt`, the lines `peak connections: <n>` and `refused connections: <n>`; a k6 threshold on `payment_duration`.
+**Produces:** in `summary.txt`, the lines `peak connections: <n>` and `refused connection attempts: <n>`; a k6 threshold on `payment_duration`.
 
 - [ ] **Step 1: Give the stand-in enough processes.** `PHP_CLI_SERVER_WORKERS` becomes `"60"` for `payments-loadtest` and for `payments` in `compose.yaml`. Correct the comment that says one per PHP-FPM worker: it must exceed the payments in progress at once, including calls the app has given up on (30 workers, 5 s each, 8 s in the stand-in: 48).
 - [ ] **Step 2: Add the threshold** `payment_duration: ['max<10000']` (NFR-17) when `PAY` is on and `THINK_SECONDS >= 30`. With less time over the form the requirement doesn't apply.
 - [ ] **Step 3: Sample connections 5 times a second** (`\watch 0.2`), and correct "once a second" in `lock-waits.sh` and the results README.
-- [ ] **Step 4: Count refused connections.** After the rush, count the lines in the `db` log since `$started` that match `too many clients already|remaining connection slots`, and print `refused connections: <n>`. The run fails if it isn't 0.
+- [ ] **Step 4: Count refused connection attempts.** Right after the rush, and again at the end of the run, count the lines in the `db` log since `$started` that match `too many clients already|remaining connection slots`, and print `refused connection attempts: <n>`. The run fails if it isn't 0.
 - [ ] **Step 5: Check that the count works** with a short run that must be refused: `make loadtest RUNNERS=200 SPOTS=100 ARRIVAL_SECONDS=5 WORKERS=20 MAX_CONNECTIONS=20 PAY=1`. Expected: it fails, with more than 0 refused. If preparing the data already fails, raise `MAX_CONNECTIONS` until only the rush is refused.
 - [ ] **Step 6: Commit,** then run this 3 times on this commit:
   `make loadtest WORKERS=20 MAX_CONNECTIONS=100 PAY=1 TOKEN=tok_slow`
   Expected: it **fails** on latency, with event and hold p95 and payments at about 18 to 21 seconds. This is the failing test for Task 3.
-- [ ] **Step 7: Record the three runs** under "Before" in the results file: p95 of event, hold and payment, the longest payment, requests over 1 s, peak connections, refused connections, confirmed registrations. Commit.
+- [ ] **Step 7: Record the three runs** under "Before" in the results file: p95 of event, hold and payment, the longest payment, requests over 1 s, peak connections, refused connection attempts, confirmed registrations. Commit.
 
 ### Task 2: Close the session before paying
 
