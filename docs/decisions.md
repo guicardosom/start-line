@@ -4,7 +4,7 @@ Dec 27, 2026 · @Gui
 
 ## Summary
 
-Thirty-six decisions shape version 1, and all of them are accepted. The [requirements](https://claude.ai/artifact/3sGQsMUeRL7cHSkNRWX6Wn) say what the system must do, and the [design document](https://claude.ai/artifact/HUhXGSVrKe728Q8JJh1sqL) shows how these decisions fit together.
+Thirty-seven decisions shape version 1, and all of them are accepted. The [requirements](https://claude.ai/artifact/3sGQsMUeRL7cHSkNRWX6Wn) say what the system must do, and the [design document](https://claude.ai/artifact/HUhXGSVrKe728Q8JJh1sqL) shows how these decisions fit together.
 
 | ID | Decision | Status | Date |
 | --- | --- | --- | --- |
@@ -44,6 +44,7 @@ Thirty-six decisions shape version 1, and all of them are accepted. The [require
 | D-34 | Keep one participant, and so one registration, per order, in the database | Accepted | Jan 1, 2027 |
 | D-35 | Keep emails in the external worker, with no time limit on a round | Accepted | Jan 1, 2027 |
 | D-36 | Pay through a separate PHP-FPM pool | Accepted | Jan 1, 2027 |
+| D-37 | Close the session before calling the provider | Accepted | Jan 2, 2027 |
 
 ## Architecture and stack
 
@@ -471,6 +472,18 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 **Cost:** more processes and database connections, and payments can still queue behind each other. Not built or tested yet.
 
 **Revisit when:** the load test still misses NFR-5 with the pool, or payments queue for too long.
+
+### D-37: Close the session before calling the provider
+
+**Decision:** the payment request saves and closes the session before it starts the payment, and stops Symfony from writing it again with the response, by removing the request attribute `_security_firewall_run`. A waiting payment then holds one database connection instead of two.
+
+**Alternatives:** close the session and let Symfony reopen it for its write; or keep it open and raise `max_connections`.
+
+**Why:** the session has a database connection of its own, and the 20 shared workers and the 30 payment workers planned for D-36, with two each, would reach the limit of 100. Reopening isn’t safe: when tried on Jan 2, 2027, a runner who signed out in another tab while paying was signed back in by the payment’s response. Skipping the write loses nothing, because the user hasn’t changed and closing the session already extends its 2 hours. `PaymentSessionTest` checks the one connection, the 2 hours and the sign-out. The effect on connections under load isn’t measured yet.
+
+**Cost:** it relies on an attribute that is internal to Symfony. If an upgrade renames it, the test of signing out while paying fails.
+
+**Revisit when:** Symfony changes how it writes the session, or `max_connections` can grow.
 
 ## Scope
 
