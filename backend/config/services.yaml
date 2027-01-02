@@ -50,7 +50,7 @@ services:
         arguments: ['@app.sign_in_lock_store']
 
     # Opens its own database connection, so each PHP worker uses two, and a third
-    # during a sign-in.
+    # during a sign-in. A payment closes it before it waits for the provider (D-37).
     Symfony\Component\HttpFoundation\Session\Storage\Handler\PdoSessionHandler:
         arguments:
             - '%env(DATABASE_URL)%'
