@@ -87,6 +87,20 @@ final class EventApiTest extends DatabaseTestCase
         ]], $event['distances']);
     }
 
+    public function testEventShowsTheWaiverToAccept(): void
+    {
+        $default = $this->fixtures->event();
+        $own = $this->fixtures->event(['waiver' => 'Trails are muddy.']);
+
+        $this->client->request('GET', '/events/'.$default);
+
+        self::assertSame('I take part at my own risk.', $this->json()['waiver']);
+
+        $this->client->request('GET', '/events/'.$own);
+
+        self::assertSame('Trails are muddy.', $this->json()['waiver']);
+    }
+
     public function testDistanceForHoldReturnsPriceAndWindow(): void
     {
         $eventId = $this->fixtures->event([

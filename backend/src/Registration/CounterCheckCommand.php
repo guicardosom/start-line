@@ -9,7 +9,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 /**
  * The counter check as a command. Exit code 1 means there is a difference.
  */
-#[AsCommand(name: 'app:counter:check', description: 'Compare spots_taken with the active holds')]
+#[AsCommand(name: 'app:counter:check', description: 'Compare spots_taken with active holds and confirmed registrations')]
 final class CounterCheckCommand
 {
     public function __construct(private readonly CounterCheck $check)

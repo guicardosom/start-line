@@ -4,13 +4,19 @@ namespace App\Tests\Registration;
 
 use App\Events\EventCatalog;
 use App\Events\SpotCounter;
+use App\Notifications\Outbox;
+use App\Payments\PaymentStore;
+use App\Payments\RefundService;
 use App\Registration\CounterCheck;
 use App\Registration\CounterDifference;
 use App\Registration\HoldExpirer;
 use App\Registration\HoldService;
 use App\Registration\ReleaseOutcome;
 use App\Registration\WorkerCommand;
+use App\Shared\JobLoop;
+use App\Shared\RequestIdSubscriber;
 use App\Tests\Support\DatabaseTestCase;
+use App\Tests\Support\FakePaymentProvider;
 use App\Tests\Support\Fixtures;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
@@ -162,7 +168,7 @@ final class WorkerTest extends DatabaseTestCase
         $db = new class($this->db->getParams(), $this->db->getDriver()) extends Connection {
             public int $transactions = 0;
 
-            public function transactional(\Closure $func): mixed
+            public function beginTransaction(): void
             {
                 ++$this->transactions;
 
@@ -265,6 +271,44 @@ final class WorkerTest extends DatabaseTestCase
 
         $worker(new NullOutput(), rounds: 1);
         self::assertSame('expired', $this->holdStatus($holdId));
+    }
+
+    public function testReportsTheWorkThatIsWaiting(): void
+    {
+        $log = new TestHandler();
+        $db = $this->ownConnection();
+
+        $this->worker($db, $log)(new NullOutput(), rounds: 1);
+
+        self::assertSame([
+            'pending_payments' => 0,
+            'oldest_pending_payment_seconds' => null,
+            'pending_refunds' => 0,
+            'oldest_pending_refund_seconds' => null,
+            'refused_refunds' => 0,
+            'oldest_refused_refund_seconds' => null,
+            'unsent_emails' => 0,
+            'oldest_unsent_email_seconds' => null,
+            'refused_emails' => 0,
+            'oldest_refused_email_seconds' => null,
+        ], $this->waitingWork($log));
+
+        $this->makeWorkWait();
+        $log->clear();
+
+        $this->worker($db, $log)(new NullOutput(), rounds: 1);
+
+        $waiting = $this->waitingWork($log);
+        self::assertSame(
+            [2, 1, 2, 3, 2],
+            [$waiting['pending_payments'], $waiting['pending_refunds'], $waiting['refused_refunds'], $waiting['unsent_emails'], $waiting['refused_emails']],
+        );
+        // The test itself may take a few seconds.
+        self::assertEqualsWithDelta(300, $waiting['oldest_pending_payment_seconds'], 5);
+        self::assertEqualsWithDelta(200, $waiting['oldest_pending_refund_seconds'], 5);
+        self::assertEqualsWithDelta(400, $waiting['oldest_refused_refund_seconds'], 5);
+        self::assertEqualsWithDelta(100, $waiting['oldest_unsent_email_seconds'], 5);
+        self::assertEqualsWithDelta(500, $waiting['oldest_refused_email_seconds'], 5);
     }
 
     public function testCounterCheckFindsDrift(): void
@@ -507,6 +551,7 @@ final class WorkerTest extends DatabaseTestCase
             static::getContainer()->get(EventCatalog::class),
             new SpotCounter($this->db),
             $this->expirerAt($now),
+            static::getContainer()->get(PaymentStore::class),
             new MockClock($now),
         );
     }
@@ -575,6 +620,75 @@ final class WorkerTest extends DatabaseTestCase
     }
 
     /**
+     * Two pending payments, one pending refund, two refused refunds and three unsent emails,
+     * next to finished ones that are older. The oldest of each has waited 300, 200, 400 and 100
+     * seconds.
+     */
+    private function makeWorkWait(): void
+    {
+        foreach (['pending' => 300, 'paid' => 900, 'failed' => 900] as $status => $age) {
+            $this->payment($status, $age);
+        }
+        $this->payment('pending', 10);
+        $refunds = static::getContainer()->get(RefundService::class);
+        $refunds->create($this->payment('paid', 900), 5000);
+        $refunds->sendDue();
+        $refunds->create($this->payment('paid', 900), 5000);
+        $refunds->create($this->payment('paid', 900), 5000);
+        $this->db->executeStatement(<<<'SQL'
+            UPDATE refunds
+            SET status = 'refused'
+            WHERE status = 'pending';
+            SQL);
+        $refunds->create($this->payment('paid', 900), 5000);
+        $this->db->executeStatement(<<<'SQL'
+            UPDATE refunds
+            SET created_at = now() - CASE status
+                WHEN 'sent' THEN interval '900 seconds'
+                WHEN 'refused' THEN interval '400 seconds'
+                ELSE interval '200 seconds'
+            END;
+            SQL);
+        $this->db->executeStatement(<<<'SQL'
+            INSERT INTO outbox_emails (recipient, subject, body, status, created_at, next_attempt_at)
+            SELECT
+                'a@example.com',
+                'Subject',
+                'Body',
+                e.status,
+                now() - e.age * interval '1 second',
+                now()
+            FROM (VALUES ('pending', 100), ('pending', 20), ('pending', 10), ('sent', 900), ('refused', 500), ('refused', 50)) AS e (status, age);
+            SQL);
+    }
+
+    private function payment(string $status, int $age): int
+    {
+        $key = bin2hex(random_bytes(8));
+        $orderId = $this->fixtures->order($this->fixtures->account($key.'@example.com'));
+
+        return $this->db->fetchOne(
+            <<<'SQL'
+                INSERT INTO payments (order_id, request_key, amount_cents, status, created_at, next_check_at)
+                VALUES (:order_id, :key, 5000, :status, now() - :age * interval '1 second', now())
+                RETURNING id;
+                SQL,
+            ['order_id' => $orderId, 'key' => $key, 'status' => $status, 'age' => $age],
+        );
+    }
+
+    /**
+     * @return array<string, int|null> The details of the only line about waiting work.
+     */
+    private function waitingWork(TestHandler $log): array
+    {
+        $records = array_filter($log->getRecords(), fn ($record) => 'Waiting work' === $record->message);
+        self::assertCount(1, $records);
+
+        return array_first($records)->context;
+    }
+
+    /**
      * A second connection for a worker, so that killing it leaves the test's alone.
      */
     private function ownConnection(): Connection
@@ -586,7 +700,7 @@ final class WorkerTest extends DatabaseTestCase
      * A worker on that connection, which calls $onFirstRead when its expiry job first
      * reads the clock.
      */
-    private function worker(Connection $db, TestHandler $log, \Closure $onFirstRead): WorkerCommand
+    private function worker(Connection $db, TestHandler $log, ?\Closure $onFirstRead = null): WorkerCommand
     {
         $clock = new class($onFirstRead) implements ClockInterface {
             public function __construct(private ?\Closure $onFirstRead)
@@ -606,7 +720,17 @@ final class WorkerTest extends DatabaseTestCase
         $logger = new Logger('test', [$log]);
         $spots = new SpotCounter($db);
 
-        return new WorkerCommand(new HoldExpirer($db, $spots, $clock, $logger), new CounterCheck($db, $spots), $db, $logger);
+        $requestIds = new RequestIdSubscriber();
+
+        return new WorkerCommand(
+            new HoldExpirer($db, $spots, $clock, $logger),
+            new CounterCheck($db, $spots),
+            new PaymentStore($db, $clock, $requestIds),
+            new RefundService($db, $clock, new FakePaymentProvider(), $requestIds, $logger),
+            new Outbox($db, $clock, $requestIds),
+            new JobLoop($db, $logger),
+            $logger,
+        );
     }
 
     private function holdStatus(int $holdId): string

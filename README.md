@@ -10,10 +10,15 @@ choice are written down.
 ## Status
 
 The registration core works: accounts and sign-in, browsing events, holding and
-releasing a spot, hold expiry by a background worker, and a load test.
+releasing a spot, hold expiry by a background worker, and a load test. So do paying
+for a spot, with a payment stand-in, and the confirmation email. Killing the app during
+a rush loses no payment.
 
-Not built yet: payments, registrations, emails, the organizer API and the React
-front end. There is no API for creating events yet, so a fresh install has none.
+Known problem: when the payment provider takes 2 seconds to answer, the whole site is slow
+during a rush (see the results below).
+
+Not built yet: the organizer API and the React front end. There is no API for creating
+events yet, so a fresh install has none.
 
 ## How overselling is prevented
 
@@ -38,27 +43,36 @@ the database also keeps the counter between 0 and the capacity.
 | Decision | What it gives | What it costs |
 | --- | --- | --- |
 | One counter per distance ([D-6](docs/decisions.md)) | Simple, and capacity is one number | Runners take turns on one row, and the count can drift, so the worker checks it |
-| Hold a spot for 10 minutes, then pay ([D-5](docs/decisions.md)); payment isn't built yet | Nobody is charged for a sold-out spot | Abandoned checkouts block spots, and holds need expiry logic |
+| Hold a spot for 10 minutes, then pay ([D-5](docs/decisions.md)) | Nobody is charged for a sold-out spot | Abandoned checkouts block spots, and holds need expiry logic |
 | Modular monolith ([D-1](docs/decisions.md)) | One transaction can span modules | Modules can't be scaled or deployed separately |
 | No cache until a measurement calls for one ([D-13](docs/decisions.md)) | Less to build and keep correct | Every page view reaches the database |
 
 ## Load test results
 
-5,000 runners competing for 500 spots, measured on Dec 29, 2026:
+5,000 runners competing for 500 spots, three runs of each. The target is a p95 within 1 s.
 
-| Runners arrive over | p95 event page | p95 hold | Failed requests | Spots held |
+| Rush | p95 event page | p95 hold | Failed requests | Spots taken |
 | --- | --- | --- | --- | --- |
-| 60 s (the requirement), one run | about 5 ms | about 14 ms | 0% | 500 |
-| 5 s (stress), three runs | 2.2 to 2.5 s | 2.7 to 2.9 s | 0% | 500 |
+| 60 s (the requirement), nobody pays | 4 ms | 11 to 12 ms | 0% | 500 |
+| 60 s, winners pay, provider answers at once | 4 ms | 12 ms | 0% | 500, all confirmed |
+| 60 s, winners pay, provider takes 2 s | **18 to 18.5 s** | **17 to 18.5 s** | 0% | 500, all confirmed |
+| 5 s (stress), nobody pays | 2.2 to 2.5 s | 2.7 to 2.9 s | 0% | 500 |
 
-The target is a p95 within 1 s, so the 5 s rush misses it: the machine runs out of
-CPU. Keeping database connections between requests
-([D-18](docs/decisions.md)) brought holds in that rush down from about 7.6 s.
-Everything ran on one computer that also ran the load generator, with runners
-signed in beforehand. The 60 s run used 20 PHP workers and the 5 s runs 60. These
-numbers compare versions of this project and don't show production capacity.
-Details are in
-[the results](loadtest/results/2026-12-29-persistent-connections.md).
+- **A slow provider misses the target by far.** Each payment keeps one of the 20 PHP
+  workers waiting for 2 seconds, and everyone else queues for the rest. No money or spot is
+  lost. This isn't solved yet ([D-36](docs/decisions.md)).
+- **The 5 s rush misses it too:** the machine runs out of CPU. Keeping database connections
+  between requests ([D-18](docs/decisions.md)) brought holds in that rush down from about
+  7.6 s.
+- **A crash loses no payment.** The app and both workers were killed 10 seconds into a rush
+  with 48 to 58 payments unfinished, in three runs. Every charge ended in a confirmed
+  registration.
+
+Everything ran on one computer that also ran the load generator, with runners signed in
+beforehand. The 60 s runs used 20 PHP workers (Jan 1, 2027) and the 5 s runs 60 (Dec 29,
+2026). These numbers compare versions of this project and don't show production capacity.
+Details are in [the payment results](loadtest/results/2027-01-01-payments.md) and
+[the 5 s results](loadtest/results/2026-12-29-persistent-connections.md).
 
 ## Stack
 
@@ -76,7 +90,10 @@ make down     # stop
 ```
 
 The app runs at http://localhost:8080; `GET /health` checks that it is up.
-`make loadtest` runs the rush, described in
+Emails go to a local catcher, Mailpit, which shows them at http://localhost:8025 and
+delivers none.
+`make loadtest` runs the rush, `make crashtest` kills the app during one, and `make abandontest`
+checks that abandoned spots can be taken again. All are described in
 [loadtest/results/README.md](loadtest/results/README.md).
 
 ## Documentation
@@ -90,7 +107,8 @@ The app runs at http://localhost:8080; `GET /health` checks that it is up.
 
 | Path | Contents |
 | --- | --- |
-| `backend/src/<Module>/` | One folder per module: `Accounts`, `Events`, `Registration` |
+| `backend/src/<Module>/` | One folder per module: `Accounts`, `Events`, `Registration`, `Payments`, `Notifications` |
 | `backend/src/Shared/` | Code that belongs to no module |
 | `backend/migrations/` | Every schema change |
+| `stand-ins/` | Local programs that play outside services, such as the payment provider |
 | `docker/`, `loadtest/` | Containers and load tests |

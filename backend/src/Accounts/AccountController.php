@@ -7,6 +7,8 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
+use Symfony\Component\Mime\Address;
+use Symfony\Component\Mime\Exception\RfcComplianceException;
 use Symfony\Component\PasswordHasher\Hasher\PasswordHasherFactoryInterface;
 use Symfony\Component\PasswordHasher\PasswordHasherInterface;
 use Symfony\Component\Routing\Attribute\Route;
@@ -50,6 +52,7 @@ final class AccountController
             || \count($this->validator->validate($email, new Email())) > 0
             // The validator accepts an empty value, so that is checked separately.
             || '' === $email
+            || !$this->mailerAccepts($email)
             || !\is_string($password)
             || mb_strlen($password) < self::MIN_PASSWORD_LENGTH
             // Longer than this and the hasher throws.
@@ -67,6 +70,21 @@ final class AccountController
         }
 
         return new JsonResponse(['id' => $id, 'email' => $email, 'role' => $role], 201);
+    }
+
+    /**
+     * The validator lets through some addresses that the mailer rejects, such as one with two dots
+     * in a row. Confirmations to those could never be sent.
+     */
+    private function mailerAccepts(string $email): bool
+    {
+        try {
+            new Address($email);
+
+            return true;
+        } catch (RfcComplianceException) {
+            return false;
+        }
     }
 
     /**

@@ -2,10 +2,12 @@
 
 namespace App\Events;
 
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 
 /**
- * Reads published events. Drafts are treated as if they didn't exist (ORG-4).
+ * Reads published events. Drafts are treated as if they didn't exist (ORG-4), except in
+ * distanceNames().
  */
 final class EventCatalog
 {
@@ -57,7 +59,8 @@ final class EventCatalog
                     time_zone,
                     opens_at,
                     closes_at,
-                    description
+                    description,
+                    waiver
                 FROM events
                 WHERE id = :id
                     AND status = :status;
@@ -94,6 +97,7 @@ final class EventCatalog
             $this->utc($row['opens_at'])->format(\DATE_ATOM),
             $this->utc($row['closes_at'])->format(\DATE_ATOM),
             $row['description'],
+            $row['waiver'],
             $distances,
         );
     }
@@ -126,6 +130,35 @@ final class EventCatalog
             $row['price_cents'],
             $this->utc($row['opens_at']),
             $this->utc($row['closes_at']),
+        );
+    }
+
+    /**
+     * Names distances for people who already have a place in them, so drafts are included.
+     *
+     * @param list<int> $distanceIds
+     *
+     * @return array<int, array{eventName: string, distanceName: string, eventDate: string}>
+     *         By distance ID. Dates are YYYY-MM-DD. Unknown IDs are left out.
+     */
+    public function distanceNames(array $distanceIds): array
+    {
+        // fetchAllAssociativeIndexed() uses the first column as the array keys. The ARRAY type
+        // turns :ids into one bound parameter per ID.
+        return $this->db->fetchAllAssociativeIndexed(
+            <<<'SQL'
+                SELECT
+                    d.id,
+                    e.name AS "eventName",
+                    d.name AS "distanceName",
+                    e.event_date AS "eventDate"
+                FROM distances AS d
+                INNER JOIN events AS e
+                    ON e.id = d.event_id
+                WHERE d.id IN (:ids);
+                SQL,
+            ['ids' => $distanceIds],
+            ['ids' => ArrayParameterType::INTEGER],
         );
     }
 

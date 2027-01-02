@@ -20,7 +20,9 @@ React with TypeScript comes later.
 ## Commands
 
 Created by Task 1 of plan 1: `make up`, `make down`, `make test`, `make migrate`.
-`make loadtest` runs the load test (see `loadtest/results/README.md`).
+`make loadtest` runs the load test, `make crashtest` kills the app during one, and
+`make abandontest` checks that abandoned spots can be taken again
+(see `loadtest/results/README.md`).
 The app runs at http://localhost:8080.
 PHP, Composer and k6 run in containers. Don't install them on my machine.
 
@@ -29,14 +31,15 @@ PHP, Composer and k6 run in containers. Don't install them on my machine.
 - `backend/src/<Module>/` and `backend/tests/<Module>/`: one folder per module.
 - `backend/src/Shared/`: code that belongs to no module.
 - `backend/migrations/`: every schema change is a migration.
+- `stand-ins/`: small local programs that play outside services, such as the payment provider.
 - `docker/` and `loadtest/`: containers and load tests.
 
 ## Rules
 
 - Everything runs locally and costs nothing. No paid services.
 - One modular monolith. A module (`App\Accounts`, `App\Events`,
-  `App\Registration`) queries only its own tables and uses other modules
-  through their public classes.
+  `App\Registration`, `App\Payments`, `App\Notifications`) queries only its
+  own tables and uses other modules through their public classes.
 - `spots_taken` never exceeds `capacity`. Only `SpotCounter` changes it.
 - No external calls inside a database transaction.
 - Web requests reuse their database connection (D-18): never leave a `SET`
@@ -46,7 +49,9 @@ PHP, Composer and k6 run in containers. Don't install them on my machine.
 - Database tests commit for real and truncate tables between tests.
 - Prices are integer cents. Times are `timestamptz`, in UTC.
 - Error responses are JSON: `{"error": "<code>"}`.
-- A hold lasts 10 minutes, and an account has at most one active hold.
+- A hold lasts 10 minutes, and an account has at most one active hold. A hold
+  with a pending payment is kept until the payment is settled, 2 minutes at most
+  (D-25).
 - Enforce rules that must never break in the database (constraints, indexes),
   not only in PHP.
 - Passwords are hashed. No secrets in git.

@@ -1,5 +1,5 @@
-# Added on top of compose.yaml by "make loadtest" (loadtest/run.sh), which puts
-# the normal stack back afterwards. Nothing here applies to "make up".
+# Added on top of compose.yaml by "make loadtest" and "make crashtest"
+# (loadtest/common.sh), which put the normal stack back afterwards. Nothing here applies to "make up".
 
 services:
   app:
@@ -16,6 +16,29 @@ services:
   worker:
     environment:
       APP_ENV: loadtest
+
+  worker-external:
+    environment:
+      APP_ENV: loadtest
+
+  # A payment stand-in and an email catcher of their own. Each run starts with new, empty
+  # ones, and the development ones keep their data: a refund there would be refused if the
+  # stand-in had forgotten its charge. backend/.env.loadtest points the app here.
+  payments-loadtest:
+    extends:
+      file: compose.yaml
+      service: payments
+    environment:
+      # One per PHP-FPM worker, so that the stand-in is never what payments wait for.
+      PHP_CLI_SERVER_WORKERS: "${LOADTEST_WORKERS:-60}"
+
+  mail-loadtest:
+    extends:
+      file: compose.yaml
+      service: mail
+    # The development one has the port. "!override" replaces the list; Compose would
+    # otherwise add to it.
+    ports: !override []
 
   db:
     # The same as compose.yaml except max_connections: a command can't be merged,

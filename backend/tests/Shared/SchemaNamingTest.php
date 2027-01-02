@@ -27,7 +27,20 @@ final class SchemaNamingTest extends DatabaseTestCase
             ['ours' => self::NOT_OURS],
         );
 
-        self::assertSame(['accounts', 'cache_items', 'distances', 'events', 'holds', 'orders', 'sessions'], $tables);
+        self::assertSame([
+            'accounts',
+            'cache_items',
+            'distances',
+            'events',
+            'holds',
+            'orders',
+            'outbox_emails',
+            'participants',
+            'payments',
+            'refunds',
+            'registrations',
+            'sessions',
+        ], $tables);
     }
 
     public function testConstraintsAndIndexesStartWithTheirTypeAndTable(): void

@@ -2,12 +2,16 @@
 
 namespace App\Tests\Registration;
 
-use App\Accounts\AccountUser;
+use App\Registration\CheckoutService;
+use App\Registration\ParticipantDetails;
+use App\Tests\Support\ApiRequests;
 use App\Tests\Support\DatabaseTestCase;
 use App\Tests\Support\Fixtures;
 
 final class HoldApiTest extends DatabaseTestCase
 {
+    use ApiRequests;
+
     private Fixtures $fixtures;
     private int $eventId;
     private int $distanceId;
@@ -141,6 +145,9 @@ final class HoldApiTest extends DatabaseTestCase
             'status' => 'open',
             'priceCents' => 4500,
             'hold' => ['holdId' => $hold['holdId'], 'distanceId' => $this->distanceId, 'status' => 'active', 'expiresAt' => $hold['expiresAt']],
+            'payment' => null,
+            'refund' => null,
+            'registrationId' => null,
         ], $this->json());
     }
 
@@ -274,6 +281,27 @@ final class HoldApiTest extends DatabaseTestCase
         $this->assertSpotsTaken(0);
     }
 
+    public function testHoldWithAPendingPaymentCannotBeReleased(): void
+    {
+        $accountId = $this->fixtures->account();
+        $this->signInAs($accountId);
+        $hold = $this->holdASpot();
+        $participant = ParticipantDetails::fromArray([
+            'participant' => [
+                'name' => 'Ana Lima',
+                'birthDate' => '1990-05-17',
+                'emergencyContact' => ['name' => 'Rui Lima', 'phone' => '555-0100'],
+            ],
+            'waiverAccepted' => true,
+        ]);
+        static::getContainer()->get(CheckoutService::class)->start($accountId, $hold['orderId'], $participant, 'key-1');
+
+        $this->release($hold['holdId']);
+
+        $this->assertError(409, 'payment_pending');
+        $this->assertSpotsTaken(1);
+    }
+
     public function testReleasingNeedsASignedInRunner(): void
     {
         $this->release(1);
@@ -318,18 +346,6 @@ final class HoldApiTest extends DatabaseTestCase
             SQL, ['id' => $distanceId ?? $this->distanceId]));
     }
 
-    private function signInAs(int $accountId, string $role = 'runner'): void
-    {
-        // Skips POST /sessions but goes through the same user provider on each request.
-        $hash = $this->db->fetchOne(<<<'SQL'
-            SELECT
-                password_hash
-            FROM accounts
-            WHERE id = :id;
-            SQL, ['id' => $accountId]);
-        $this->client->loginUser(new AccountUser($accountId, $hash, $role));
-    }
-
     /**
      * @param array<string, mixed> $body
      */
@@ -345,16 +361,5 @@ final class HoldApiTest extends DatabaseTestCase
             SET closes_at = now() - interval '1 second'
             WHERE id = :id;
             SQL, ['id' => $this->eventId]);
-    }
-
-    private function assertError(int $status, string $code): void
-    {
-        self::assertResponseStatusCodeSame($status);
-        self::assertSame(['error' => $code], $this->json());
-    }
-
-    private function json(): mixed
-    {
-        return json_decode($this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
     }
 }

@@ -1,0 +1,10 @@
+# Symfony's own mailer service is off: it keeps every email it sends in memory, for a debug
+# page, and the worker that sends them runs for days. OutboxSender uses the service below instead.
+framework:
+    mailer:
+        enabled: false
+
+services:
+    Symfony\Component\Mailer\Transport\TransportInterface:
+        factory: ['App\Notifications\MailTransportFactory', 'create']
+        arguments: ['%env(MAILER_DSN)%']

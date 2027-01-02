@@ -6,10 +6,10 @@ use App\Events\SpotCounter;
 use Doctrine\DBAL\Connection;
 
 /**
- * Compares each distance's counter with the holds it should be counting (D-6).
+ * Compares each distance's counter with the spots that are really taken: active holds plus
+ * confirmed registrations (NFR-1, D-6).
  *
- * It reports differences and doesn't repair them. Only active holds are counted: confirmed
- * registrations (NFR-1) don't exist yet.
+ * It reports differences and doesn't repair them.
  */
 final class CounterCheck
 {
@@ -37,20 +37,31 @@ final class CounterCheck
             $this->db->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
 
             $counters = $this->spots->allTaken();
-            $holds = $this->db->fetchAllKeyValue(
+            // A pending registration doesn't count. While its hold is active the hold does, and
+            // after that it has no spot.
+            $taken = $this->db->fetchAllKeyValue(
                 <<<'SQL'
                     SELECT
-                        distance_id,
+                        t.distance_id,
                         count(*)
-                    FROM holds
-                    WHERE status = 'active'
-                    GROUP BY distance_id;
+                    FROM (
+                        SELECT
+                            distance_id
+                        FROM holds
+                        WHERE status = 'active'
+                        UNION ALL
+                        SELECT
+                            distance_id
+                        FROM registrations
+                        WHERE status = 'confirmed'
+                    ) AS t
+                    GROUP BY t.distance_id;
                     SQL,
             );
 
             $differences = [];
             foreach ($counters as $distanceId => $counter) {
-                $actual = $holds[$distanceId] ?? 0;
+                $actual = $taken[$distanceId] ?? 0;
                 if ($counter !== $actual) {
                     $differences[] = new CounterDifference($distanceId, $counter, $actual);
                 }

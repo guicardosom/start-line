@@ -14,6 +14,9 @@ use Psr\Log\LoggerInterface;
  */
 final class HoldExpirer
 {
+    // How long after its expiry a hold is kept while its payment is pending (D-25).
+    private const KEPT_FOR = '2 minutes';
+
     public function __construct(
         private readonly Connection $db,
         private readonly SpotCounter $spots,
@@ -25,17 +28,22 @@ final class HoldExpirer
     /**
      * Expires one hold and releases its spot.
      *
-     * Concurrency: One transaction. Safe to repeat: the UPDATE checks the status, so only one
-     * caller can end a hold.
+     * A hold whose payment is still pending is kept until it is 2 minutes overdue (D-25).
+     *
+     * Concurrency: Call outside a transaction. Safe to repeat: the UPDATE checks the status,
+     * so only one caller can end a hold.
      *
      * @see \App\Tests\Registration\HoldConcurrencyTest::testReleaseRacingExpiryReturnsTheSpotOnce()
+     * @see \App\Tests\Registration\HoldConcurrencyTest::testExpiryRacingAPaymentStartKeepsTheHold()
      *
-     * @return bool False if the hold isn't overdue or active.
+     * @return bool False if the hold isn't overdue or active, or is kept.
      */
     public function expire(int $holdId): bool
     {
-        // transactional() commits when the function returns and rolls back if it throws.
-        return $this->db->transactional(function () use ($holdId): bool {
+        $now = $this->clock->now();
+
+        $this->db->beginTransaction();
+        try {
             // Checking the status in the UPDATE itself means only one caller can win.
             $hold = $this->db->fetchAssociative(
                 <<<'SQL'
@@ -44,12 +52,19 @@ final class HoldExpirer
                     WHERE id = :id
                         AND status = 'active'
                         AND expires_at <= :now
-                    RETURNING order_id, distance_id;
+                    RETURNING order_id, distance_id, expires_at;
                     SQL,
-                ['id' => $holdId, 'now' => $this->clock->now()->format('Y-m-d\TH:i:s.uP')],
+                ['id' => $holdId, 'now' => $now->format('Y-m-d\TH:i:s.uP')],
             );
 
             if (false === $hold) {
+                return false;
+            }
+
+            // After the UPDATE, which waits for a payment that is being started. A query
+            // made before it would miss that payment.
+            $keptUntil = (new \DateTimeImmutable($hold['expires_at']))->modify('+'.self::KEPT_FOR);
+            if ($now < $keptUntil && $this->hasPendingPayment($hold['order_id'])) {
                 return false;
             }
 
@@ -60,13 +75,20 @@ final class HoldExpirer
                 SQL, ['id' => $hold['order_id']]);
             // Last, so the busy distance row is locked as briefly as possible.
             $this->spots->releaseSpot($hold['distance_id']);
+            $this->db->commit();
 
             return true;
-        });
+        } finally {
+            // Still open means nothing to expire, a kept hold or an exception.
+            if ($this->db->isTransactionActive()) {
+                $this->db->rollBack();
+            }
+        }
     }
 
     /**
-     * Expires every hold that is overdue when the call starts, oldest first.
+     * Expires every hold that is overdue when the call starts, oldest first, except the ones
+     * that expire() keeps.
      *
      * One that fails is logged and left for the next call.
      *
@@ -132,7 +154,8 @@ final class HoldExpirer
     }
 
     /**
-     * Expires one account's overdue holds now, without waiting for the worker.
+     * Expires one account's overdue holds now, without waiting for the worker. One with a
+     * pending payment may be kept, as in expire().
      *
      * Concurrency: Call outside a transaction: each hold is expired in its own.
      */
@@ -153,5 +176,23 @@ final class HoldExpirer
         foreach ($holdIds as $holdId) {
             $this->expire($holdId);
         }
+    }
+
+    /**
+     * Looks for the pending registration, which exists exactly while the payment is pending
+     * (D-24). The payments table belongs to another module.
+     */
+    private function hasPendingPayment(int $orderId): bool
+    {
+        return false !== $this->db->fetchOne(
+            <<<'SQL'
+                SELECT
+                    1
+                FROM registrations
+                WHERE order_id = :order_id
+                    AND status = 'pending';
+                SQL,
+            ['order_id' => $orderId],
+        );
     }
 }

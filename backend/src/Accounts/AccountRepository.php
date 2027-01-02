@@ -74,6 +74,27 @@ final class AccountRepository
     }
 
     /**
+     * Security: For sending email only. AccountUser leaves the address out because it is saved
+     * in the session.
+     *
+     * @return string|null Null if there is no such account.
+     */
+    public function emailFor(int $id): ?string
+    {
+        $email = $this->db->fetchOne(
+            <<<'SQL'
+                SELECT
+                    email
+                FROM accounts
+                WHERE id = :id;
+                SQL,
+            ['id' => $id],
+        );
+
+        return false === $email ? null : $email;
+    }
+
+    /**
      * @param array<string, mixed>|false $row
      */
     private function toUser(array|false $row): ?AccountUser

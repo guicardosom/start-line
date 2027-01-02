@@ -4,7 +4,7 @@ Dec 27, 2026 · @Gui
 
 ## Summary
 
-Eighteen decisions shape version 1, and all of them are accepted. The [requirements](https://claude.ai/artifact/3sGQsMUeRL7cHSkNRWX6Wn) say what the system must do, and the [design document](https://claude.ai/artifact/HUhXGSVrKe728Q8JJh1sqL) shows how these decisions fit together.
+Thirty-six decisions shape version 1, and all of them are accepted. The [requirements](https://claude.ai/artifact/3sGQsMUeRL7cHSkNRWX6Wn) say what the system must do, and the [design document](https://claude.ai/artifact/HUhXGSVrKe728Q8JJh1sqL) shows how these decisions fit together.
 
 | ID | Decision | Status | Date |
 | --- | --- | --- | --- |
@@ -26,6 +26,24 @@ Eighteen decisions shape version 1, and all of them are accepted. The [requireme
 | D-16 | Give a released hold its own status | Accepted | Dec 28, 2026 |
 | D-17 | Run the tests in GitHub Actions | Accepted | Dec 29, 2026 |
 | D-18 | Keep the web app’s database connection between requests | Accepted | Dec 29, 2026 |
+| D-19 | Close an unanswered payment instead of sending it again | Accepted | Jan 1, 2027 |
+| D-20 | Make outside calls in their own worker process | Accepted | Jan 1, 2027 |
+| D-21 | Copy the participant's name and birth date into `registrations` | Accepted | Jan 1, 2027 |
+| D-22 | Ask the provider for results, without webhooks | Accepted | Jan 1, 2027 |
+| D-23 | Use our own payment stand-in, behind an interface | Accepted | Jan 1, 2027 |
+| D-24 | Reserve the participant when payment starts | Accepted | Jan 1, 2027 |
+| D-25 | Let a payment that started in time finish | Accepted | Jan 1, 2027 |
+| D-26 | Mark a refused refund `refused` and leave it to a person | Accepted | Jan 1, 2027 |
+| D-27 | Mark a refused email `refused` and leave it to a person | Accepted | Jan 1, 2027 |
+| D-28 | End a background round after three unanswered calls | Accepted | Jan 1, 2027 |
+| D-29 | Wait up to 5 minutes between attempts to send an email | Accepted | Jan 1, 2027 |
+| D-30 | Keep request keys out of URLs and logs | Accepted | Jan 1, 2027 |
+| D-31 | Answer “pending” when a payment’s result can’t be saved | Accepted | Jan 1, 2027 |
+| D-32 | Only log a charge for a payment already marked `failed` | Accepted | Jan 1, 2027 |
+| D-33 | Build the mail transport ourselves | Accepted | Jan 1, 2027 |
+| D-34 | Keep one participant, and so one registration, per order, in the database | Accepted | Jan 1, 2027 |
+| D-35 | Keep emails in the external worker, with no time limit on a round | Accepted | Jan 1, 2027 |
+| D-36 | Pay through a separate PHP-FPM pool | Accepted | Jan 1, 2027 |
 
 ## Architecture and stack
 
@@ -162,6 +180,30 @@ This relates to D-13 only by name. Symfony’s cache interface is used as storag
 
 **Revisit when:** failed requests after a database restart matter, `max_connections` runs short, or code needs a session-level setting, lock or temporary table.
 
+### D-20: Make outside calls in their own worker process
+
+**Decision:** `app:worker` keeps the database-only jobs. `app:worker:external` settles payments, sends refunds and sends emails.
+
+**Alternatives:** one worker with time limits on each job.
+
+**Why:** a provider that times out blocks a worker for 5 seconds per call. In one process that delays hold expiry, which has 30 seconds (NFR-7).
+
+**Cost:** one more container.
+
+**Revisit when:** the two never compete in practice.
+
+### D-23: Use our own payment stand-in, behind an interface
+
+**Decision:** payments go to a small program we write, in its own container with its own SQLite data. The app reaches it over HTTP through `PaymentProvider`, which has three methods: `charge`, `close` and `refund`. This adds detail to D-3.
+
+**Alternatives:** a real provider's test mode, such as Stripe's; or a fake class inside the app.
+
+**Why:** slow, lost and declined answers can be caused on demand, load tests can send as many payments as they need, and everything runs offline at no cost. A separate process keeps its charges when the app is killed, which a class inside the app can't.
+
+**Cost:** it behaves the way we wrote it, so it can't show how a real provider differs, and it is code to maintain.
+
+**Revisit when:** a public demo or real payments are wanted. A real provider needs a new `PaymentProvider`, its own way to do what `close` does (D-19), and probably webhooks (D-22).
+
 ## Registration and payment
 
 ### D-5: Hold a spot for 10 minutes, then take payment
@@ -169,6 +211,8 @@ This relates to D-13 only by name. Symfony’s cache interface is used as storag
 **Decision:** starting checkout takes a spot for 10 minutes. If payment succeeds after the hold expired, the runner gets a new spot if one is left, and a full refund if not.
 
 The 10 minutes are not extended while a payment is pending. That keeps a stuck payment from blocking a spot, and the late payment rule covers the runner.
+
+**Changed by D-25:** if a payment is still `pending` after the 10 minutes, the hold is kept until the payment is settled, for 2 minutes at most. The rest of this decision stands.
 
 **Alternatives:** assign the spot only after payment, which is simpler but charges people for a race that has sold out.
 
@@ -208,6 +252,8 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 
 **Revisit when:** slow payment calls use up the PHP workers. The calls could then move to the worker.
 
+**Measured on Jan 1, 2027:** slow payment calls do use up the PHP workers. With 20 workers and a provider that answers after 2 seconds, the 95th percentile during the rush was about 18 seconds for the event page and 17 to 18 seconds for holds, against the 1 second of NFR-5. With a provider that answers at once, it was about 4 and 12 milliseconds. No request failed, and all 500 payments ended in a confirmed registration. See `loadtest/results/2027-01-01-payments.md`.
+
 ### D-8: Finish leftover work in a background worker
 
 **Decision:** a second process runs the same code to expire holds, settle payments, send refunds and send emails. Its work list is the database.
@@ -220,6 +266,8 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 
 **Revisit when:** the worker can’t keep up. A second copy or a message queue would come next.
 
+**Changed by D-20:** split in two. `app:worker` keeps the database-only jobs, and `app:worker:external` makes the outside calls.
+
 ### D-16: Give a released hold its own status
 
 **Decision:** a runner can release their own active hold (`DELETE /holds/{id}`). The hold and its order become `released`, and the spot returns in the same transaction.
@@ -228,9 +276,201 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 
 **Why:** abandoned checkouts and deliberate releases can then be told apart, for example when deciding whether too many holds are abandoned (D-5).
 
-**Cost:** a migration, and one more status for later code to handle. Rolling the migration back turns `released` into `expired`, so the difference is lost. For plan 2: a hold with a pending payment can’t be released, because the charge may still succeed.
+**Cost:** a migration, and one more status for later code to handle. Rolling the migration back turns `released` into `expired`, so the difference is lost. A hold with a pending payment can’t be released, because the charge may still succeed.
 
 **Revisit when:** nothing uses the difference between `released` and `expired`.
+
+### D-19: Close an unanswered payment instead of sending it again
+
+**Decision:** when a payment has no known result, the worker asks the provider to *close* its request key. The provider answers `charged` or `declined` if it has a result. Otherwise it refuses that key from then on, and the payment is marked `failed`. No answer is never treated as a failure: a payment is `failed` only when the provider declined it or closed it uncharged, and stays `pending` until then.
+
+**Alternatives:** look the key up and resend it if unknown, as the first design did; or mark the payment failed after a timeout, which could charge a runner twice when they retry.
+
+**Why:** after a lookup says "unknown", the original request could still arrive and charge someone whose payment we marked failed. Closing removes that gap. It also means the payment token is never stored.
+
+**Cost:** relies on the provider supporting it, and a runner whose request was lost has to press Pay again.
+
+**Revisit when:** using a real provider, whose own cancel or webhook rules would replace this.
+
+### D-21: Copy the participant's name and birth date into `registrations`
+
+**Decision:** a unique index on distance, normalized name and birth date, for `pending` and `confirmed` registrations, stops the same person being registered twice for a distance (SYS-2). A foreign key to `participants` keeps the copies equal.
+
+**Alternatives:** check only in PHP, which two checkouts at the same moment can both pass; or lock the distance while checking, which makes every runner wait on its row.
+
+**Why:** a PostgreSQL index covers one table, and the distance and the identity are in different ones.
+
+**Cost:** repeated personal data, and correcting a registered person's name or birth date means changing both tables together.
+
+**Revisit when:** organizers can correct participant details (plan 3), or participants get a lasting identity of their own.
+
+### D-22: Ask the provider for results, without webhooks
+
+**Decision:** the worker settles payments that got no answer. The provider doesn't call us.
+
+**Alternatives:** webhooks as well as the worker. They can't replace it, because a webhook can arrive late, twice or never.
+
+**Why:** most payments are answered during the request, and the worker alone settles the rest within the 5 minutes of NFR-3.
+
+**Cost:** a lost answer usually takes 30 to 60 seconds to settle, instead of a second or two.
+
+**Revisit when:** using a real provider, or payment methods that take minutes or days. A webhook would call `RegistrationFinisher::finish`, which is safe to repeat, after checking the signature.
+
+### D-24: Reserve the participant when payment starts
+
+**Decision:** the transaction that saves the `pending` payment also saves a `pending` registration. The unique index of D-21 covers it, so a second checkout for the same person and distance is refused before it is charged. Payment success makes the registration `confirmed`. If the payment fails, or is refunded because the race sold out, the pending row is deleted and the person can be registered again.
+
+**Alternatives:** create the registration only when the payment succeeds, and refund whoever pays second.
+
+**Why:** refusing someone is better than charging and refunding them, and finishing a payment no longer has to handle duplicates.
+
+**Cost:** if a payment's answer is lost, nobody can register that person in that distance until it is settled, usually 30 to 60 seconds, or longer while the provider is down. The row is deleted instead of marked `failed` so a retry can correct the name; the failed attempt stays in `payments`.
+
+**Revisit when:** runners are often refused because of a payment that is still being settled.
+
+### D-25: Let a payment that started in time finish
+
+**Decision:** a runner has 10 minutes to press Pay. If a payment is still `pending` when they run out, the hold is kept until the payment is settled, for 2 minutes at most. No new payment can start after the 10 minutes, so this time is for finishing and not for trying again. This changes part of D-5, which ended the hold at 10 minutes whatever the payment was doing.
+
+**Alternatives:** no extra time, as in D-5; extend the hold for everyone who presses Pay, which also gives time for another attempt; or keep the hold until the payment is settled, with no limit.
+
+**Why:** someone who paid in the last seconds could be charged and then refunded because their spot had gone. Settling an unanswered payment usually takes 30 to 60 seconds, so 2 minutes covers it with a margin. The limit keeps a provider outage from locking spots.
+
+**Cost:** a spot can be blocked for up to 12 minutes. A runner whose last payment fails after the 10 minutes loses the spot. The late payment rule (SYS-4) is still needed when settling takes longer.
+
+**Revisit when:** settling often takes longer than 2 minutes.
+
+### D-26: Mark a refused refund `refused` and leave it to a person
+
+**Decision:** a refund that the provider refuses (404 or 409) gets the status `refused` and is not tried again. The payment check fails while there is one, and the worker keeps reporting how many there are. After a 404, a person fixes the cause and sets it back to `pending`. After a 409, they confirm at the provider that the money went back and mark it `sent`.
+
+**Alternatives:** leave it `pending` and try again every 30 seconds.
+
+**Why:** trying again is unlikely to change the answer and logs an error each time. A separate status shows that money may still be owed.
+
+**Cost:** someone has to act by hand, and a wrong provider address would mark every due refund `refused`.
+
+**Revisit when:** using a real provider, whose refusals may sometimes be temporary.
+
+### D-27: Mark a refused email `refused` and leave it to a person
+
+**Decision:** an email becomes `refused` only when the mail server refuses the recipient (its answer to `RCPT TO`), with an enhanced status code that is about the recipient’s mailbox. If the mailbox doesn’t exist, has moved, is disabled or is full for good (5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10, 5.2.1, 5.2.2), that happens at once. If it is unavailable for now (4.1.1, 4.2.1, 4.2.2), the email is retried, and becomes `refused` if it is more than 24 hours old. Everything else stays `pending` and is retried: a fault in our own setup, such as a sender address the server rejects; a refusal of the content; a refusal without an enhanced code; an address our mailer can’t use; and an unreachable server, so the worker connects before it takes an email. Signup rejects addresses the mailer can’t use. The row is kept, and a person can set it back to `pending`.
+
+**Alternatives:** retry every email for ever; mark every permanent refusal (5xx) `refused`; or give up after a number of attempts, which attempts made during an outage could use up.
+
+**Why:** an address that does not exist stays that way, and endless retries hide it. A fault on our side can be fixed, and then the waiting emails should go out without anyone putting them back.
+
+**Cost:** if a server sends no enhanced code, an email to a mailbox that doesn’t exist is retried for ever. So is one to an address the mailer can’t use, which an account created before signup checked for it can have. So is one to a full mailbox if the server takes the recipient and refuses only after the content. These show only in the log and in the age of the oldest unsent email. A runner whose email is refused is not told.
+
+**Revisit when:** using a real mail service, which reports bounces itself.
+
+### D-28: End a background round after three unanswered calls
+
+**Decision:** when settling payments or sending refunds, a round ends after 3 calls in a row without an answer. It takes only items that were due when it started, so each is tried once at most. A round of emails follows the second rule, and ends as soon as the mail server can’t be reached.
+
+**Alternatives:** end at the first unanswered call, as the plan first said; or never end early.
+
+**Why:** one lost answer does not show that the provider is down, and ending there could delay hundreds of payments past the 5 minutes of NFR-3. Without a cut-off, a slow round can find its first items due again and never end.
+
+**Cost:** with the provider down, a round takes up to 15 seconds instead of 5. Many items that never get an answer still delay the ones behind them.
+
+**Revisit when:** the waiting work keeps growing while the provider is up.
+
+### D-29: Wait up to 5 minutes between attempts to send an email
+
+**Decision:** the wait after a failed attempt doubles from 15 seconds up to 5 minutes. After an outage, waiting emails go out within seconds: the worker connects before it takes an email, so the outage uses up no attempt. Only an email that was cut off while being sent waits, up to 5 minutes.
+
+**Alternatives:** a longest wait of 4 minutes, which would keep every email within 5 minutes.
+
+**Why:** a few seconds over 5 minutes does not matter for a confirmation email.
+
+**Cost:** an email cut off while being sent, just before the server returns, can take slightly longer than 5 minutes.
+
+**Revisit when:** a firm delivery time is required.
+
+### D-30: Keep request keys out of URLs and logs
+
+**Decision:** the key that identifies a charge is sent in the body (`POST /charges/close`), and a payment is saved with `ON CONFLICT (request_key) DO NOTHING`.
+
+**Alternatives:** put the key in the URL and catch the unique violation.
+
+**Why:** URLs appear in access logs and error messages, and PostgreSQL logs the value that broke a constraint.
+
+**Cost:** none of note.
+
+**Revisit when:** a real provider requires the key in the URL.
+
+### D-31: Answer “pending” when a payment’s result can’t be saved
+
+**Decision:** if saving the provider’s answer fails, the request answers 202 and logs the payment’s ID. The worker settles the payment.
+
+**Alternatives:** answer 500.
+
+**Why:** the runner may have been charged, and a 500 reads as a failed payment.
+
+**Cost:** a fault in our code looks like a slow payment to the runner, and shows only in the log.
+
+**Revisit when:** 202 answers rise without the provider being slow.
+
+### D-32: Only log a charge for a payment already marked `failed`
+
+**Decision:** if the provider reports a charge for a payment that is `failed`, log an error and change nothing.
+
+**Alternatives:** refund it automatically.
+
+**Why:** it can happen only if the provider breaks the promise of D-19, so a person should look.
+
+**Cost:** the log line is the only trace, and the payment check does not find it.
+
+**Revisit when:** it happens once.
+
+### D-33: Build the mail transport ourselves
+
+**Decision:** Symfony’s mailer service is off. The app builds the SMTP transport and gives it to the one class that sends email.
+
+**Alternatives:** use `MailerInterface`, Symfony’s usual service.
+
+**Why:** that service keeps every sent message in memory, which grows without limit in a worker. It also offers no setting for the 10-second timeout.
+
+**Cost:** Symfony’s mail events and profiler panel are not available.
+
+**Revisit when:** a Symfony upgrade removes both problems.
+
+### D-34: Keep one participant, and so one registration, per order, in the database
+
+**Decision:** unique constraints and a foreign key on `participants` and `registrations` stop an order having a second participant, or a registration using another order’s participant.
+
+**Alternatives:** check only in PHP.
+
+**Why:** rules that must never break belong in the database. It supports D-10.
+
+**Cost:** group checkout needs a migration that drops the one-per-order constraints.
+
+**Revisit when:** group checkout is built (plan 2b).
+
+### D-35: Keep emails in the external worker, with no time limit on a round
+
+**Decision:** the external worker keeps sending emails, and a round sends every due email.
+
+**Alternatives:** stop a round after about 10 seconds; or give email its own worker process.
+
+**Why:** a round of 500 emails took 22 seconds on Jan 1, 2027 (`loadtest/results/2027-01-01-payments.md`), small against the 5 minutes of NFR-3.
+
+**Cost:** settling payments and refunds waits while emails are sent, longer with a slower mail server.
+
+**Revisit when:** a real mail server is used, or payments wait more than a minute behind emails.
+
+### D-36: Pay through a separate PHP-FPM pool
+
+**Decision:** payment requests get their own PHP-FPM workers, so a slow provider can’t take those that serve event pages and holds. A follow-up plan after plan 2 builds and measures it. This settles the “revisit when” of D-7.
+
+**Alternatives:** move the provider call to the worker, and have the browser poll for the result.
+
+**Why:** with a provider that takes 2 seconds, 20 shared workers missed NFR-5 (D-7). The worker runs one call at a time, so 500 payments would need about 17 minutes, or dozens of workers.
+
+**Cost:** more processes and database connections, and payments can still queue behind each other. Not built or tested yet.
+
+**Revisit when:** the load test still misses NFR-5 with the pool, or payments queue for too long.
 
 ## Scope
 
@@ -256,7 +496,7 @@ The 10 minutes are not extended while a payment is pending. That keeps a stuck p
 
 **Cost:** a family pays several times and might not get every spot.
 
-**Revisit when:** version 1 passes its acceptance tests.
+**Revisit when:** plan 2 is done. Group checkout comes next, as plan 2b.
 
 ### D-11: Always refund cancellations in full
 
