@@ -42,9 +42,10 @@ final class OutboxSender
      *
      * An email that fails is logged, and is due again after 15 seconds, then 30, 60, and so on
      * up to 5 minutes. If the server refuses one, the method carries on with the next. The email
-     * becomes refused, and isn't tried again, only if the server says that the recipient's mailbox
-     * is gone, or if it has been unavailable and the email is over a day old (D-27). If the server
-     * can't be reached, the method returns, because the others would fail too.
+     * becomes refused, and isn't tried again, only if the server refuses the recipient because
+     * their mailbox is gone, or because it is unavailable and the email is over a day old (D-27).
+     * A refusal of our sender address or of the content never counts. If the server can't be
+     * reached, the method returns, because the others would fail too.
      *
      * Concurrency: Call outside a transaction. Workers running at the same time claim different
      * emails. An email is sent twice (D-8) if, after the server took it, the worker dies, the
@@ -174,7 +175,8 @@ final class OutboxSender
         $code = $this->enhancedCode($e);
         $context += ['exception_class' => $e::class, 'smtp_code' => $e->getCode(), 'enhanced_code' => $code];
         $tooOld = new \DateTimeImmutable($email['created_at']) < $this->clock->now()->modify(self::RETRY_UNAVAILABLE_FOR);
-        if (\in_array($code, self::MAILBOX_GONE, true) || ($tooOld && \in_array($code, self::MAILBOX_UNAVAILABLE, true))) {
+        $mailboxIsLost = \in_array($code, self::MAILBOX_GONE, true) || ($tooOld && \in_array($code, self::MAILBOX_UNAVAILABLE, true));
+        if ($mailboxIsLost && $this->isAboutRecipient($e)) {
             $this->markRefused($email['id']);
             $this->logger->error('The mail server refused an email', $context);
 
@@ -182,6 +184,17 @@ final class OutboxSender
         }
 
         $this->logger->warning('The mail server refused an email, which stays pending', $context);
+    }
+
+    /**
+     * Whether the server refused the recipient, and not our sender address or the content. Those
+     * can get the same codes: 5.1.1 is also how a server says that it doesn't know our address.
+     */
+    private function isAboutRecipient(UnexpectedResponseException $e): bool
+    {
+        // Only the exception's message tells. These are the answers that Symfony accepts after
+        // naming a recipient. After the sender and after the content it accepts only 250.
+        return str_starts_with($e->getMessage(), 'Expected response code "250/251/252" but');
     }
 
     /**

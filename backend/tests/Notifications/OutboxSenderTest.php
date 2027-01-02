@@ -208,8 +208,12 @@ final class OutboxSenderTest extends DatabaseTestCase
     #[TestWith(['450 Try later'], 'no enhanced code, temporary')]
     #[TestWith(['550 5.7.0 Security'])]
     #[TestWith(['550 5.7.1 Relaying denied'])]
-    #[TestWith(['550 5.1.7 Bad sender'])]
-    #[TestWith(['550 5.1.8 Bad sender domain'])]
+    #[TestWith(['550 5.1.7 Bad sender', '250'])]
+    #[TestWith(['550 5.1.8 Bad sender domain', '250'])]
+    #[TestWith(['550 5.1.1 No such user', '250'], 'the sender is refused')]
+    #[TestWith(['550 5.1.2 Bad domain', '250'], 'the domain of the sender is refused')]
+    #[TestWith(['450 4.1.1 Unknown for now', '250'], 'the sender is refused for now')]
+    #[TestWith(['554 5.2.1 Disabled', '354'], 'the content is refused before it is sent')]
     #[TestWith(['550 5.1.0 Address trouble'])]
     #[TestWith(['451 4.7.1 Greylisted'])]
     #[TestWith(['450 5.1.1 Mixed up'], 'the two codes disagree')]
@@ -219,11 +223,11 @@ final class OutboxSenderTest extends DatabaseTestCase
     #[TestWith(['550 5.7.1 <5.1.1@example.com>: 5.1.1 denied'], 'another code first')]
     #[TestWith(["550-No such user\r\n550 5.1.1 Really"], 'a code that is not at the start')]
     #[TestWith(['550 No. Expected response code "250" but got code "550", with message "550 5.1.1 No such user'], "Symfony's own words in the reply")]
-    public function testAnyOtherRefusalStaysPendingAndDoesNotEndTheRound(string $reply): void
+    public function testAnyOtherRefusalStaysPendingAndDoesNotEndTheRound(string $reply, string $expected = '250/251/252'): void
     {
         $this->queue('odd@example.com', 'runner@example.com');
         $this->clock->sleep(2 * 86400);
-        $this->transport->failures['odd@example.com'] = $this->refusal($reply);
+        $this->transport->failures['odd@example.com'] = $this->refusal($reply, $expected);
 
         self::assertSame(1, $this->sender->sendDue());
         self::assertSame(['pending', 'sent'], $this->statuses());
@@ -513,6 +517,37 @@ final class OutboxSenderTest extends DatabaseTestCase
         $this->assertNothingPrivateIsLogged();
     }
 
+    /**
+     * The same code as for a missing recipient, but here it is about our own address.
+     */
+    public function testARefusedSenderOverSmtpRefusesNoEmail(): void
+    {
+        $server = $this->startServer(0, 'sender');
+        $this->queue('runner@example.com', 'other@example.com');
+        $this->clock->sleep(2 * 86400);
+
+        self::assertSame(0, $this->senderOn($this->db, $this->smtp($server))->sendDue());
+
+        self::assertSame(['pending', 'pending'], $this->statuses());
+        self::assertSame([1, 1], $this->attempts());
+        self::assertSame([550, 550], array_map(fn (LogRecord $record): int => $record->context['smtp_code'], $this->appLogs()));
+        $this->assertNothingPrivateIsLogged();
+    }
+
+    /**
+     * The server took the recipient, and refuses only after the content (D-27).
+     */
+    public function testARefusalAfterTheContentOverSmtpStaysPending(): void
+    {
+        $server = $this->startServer();
+        $this->queue('full@example.com', 'runner@example.com');
+
+        self::assertSame(1, $this->senderOn($this->db, $this->smtp($server))->sendDue());
+
+        self::assertSame(['pending', 'sent'], $this->statuses());
+        self::assertSame(552, $this->appLogs()[0]->context['smtp_code']);
+    }
+
     public function testNoConnectionOverSmtpEndsTheRound(): void
     {
         $server = $this->startServer();
@@ -761,12 +796,15 @@ final class OutboxSenderTest extends DatabaseTestCase
 
     /**
      * What Symfony's SMTP client throws for this reply.
+     *
+     * @param string $expected What the client waited for: "250/251/252" after naming the
+     *                         recipient, "250" after naming the sender and after the content.
      */
-    private function refusal(string $reply): UnexpectedResponseException
+    private function refusal(string $reply, string $expected = '250/251/252'): UnexpectedResponseException
     {
         $code = (int) $reply;
 
-        return new UnexpectedResponseException(sprintf('Expected response code "250/251/252" but got code "%d", with message "%s".', $code, $reply), $code);
+        return new UnexpectedResponseException(sprintf('Expected response code "%s" but got code "%d", with message "%s".', $expected, $code, $reply), $code);
     }
 
     /**

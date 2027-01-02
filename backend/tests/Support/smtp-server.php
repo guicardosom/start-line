@@ -7,6 +7,7 @@
 //   moved@...    refuses the recipient with 551 5.1.6, in two lines
 //   later@...    refuses the recipient with 452 4.2.2: the mailbox is full for now
 //   denied@...   refuses the recipient with 550 5.7.1: we may not send to them
+//   full@...     takes the recipient, and refuses the email after its content with 552 5.2.2
 //   dropped@...  closes the connection instead of answering
 //   closing@...  answers 421, which announces that it closes the connection, and closes it
 //   last@...     takes the email, then closes the connection
@@ -16,8 +17,9 @@
 //
 // Takes a port, 0 for any, and then how to greet each client in turn. The last one is repeated:
 //
-//   220   lets the client in, and is the default
-//   drop  lets it in, then closes the connection before its first email
+//   220     lets the client in, and is the default
+//   sender  lets it in, then refuses every sender with 550 5.1.1
+//   drop    lets it in, then closes the connection before its first email
 //   other codes turn the client away
 //
 // Prints "port <number>", then "connected" for each client and
@@ -32,18 +34,20 @@ while (true) {
     $client = stream_socket_accept($server, -1);
     echo "connected\n";
     $greeting = \count($greetings) > 1 ? array_shift($greetings) : $greetings[0];
-    fwrite($client, ('drop' === $greeting ? '220' : $greeting)." test\r\n");
+    fwrite($client, (\in_array($greeting, ['drop', 'sender'], true) ? '220' : $greeting)." test\r\n");
     if ('drop' === $greeting) {
         fgets($client); // EHLO
         fwrite($client, "250 OK\r\n");
     }
-    if ('220' !== $greeting) {
+    if (!\in_array($greeting, ['220', 'sender'], true)) {
         fclose($client);
         continue;
     }
     $recipient = '';
     while (false !== $line = fgets($client)) {
-        if (str_starts_with($line, 'RCPT')) {
+        if ('sender' === $greeting && str_starts_with($line, 'MAIL')) {
+            fwrite($client, "550 5.1.1 No such sender\r\n");
+        } elseif (str_starts_with($line, 'RCPT')) {
             $recipient = substr(strstr($line, '>', true), \strlen('RCPT TO:<'));
             if (str_starts_with($recipient, 'dropped@')) {
                 break;
@@ -63,6 +67,10 @@ while (true) {
             fwrite($client, "354 Go ahead\r\n");
             while (".\r\n" !== $line && false !== $line) {
                 $line = fgets($client);
+            }
+            if (str_starts_with($recipient, 'full@')) {
+                fwrite($client, "552 5.2.2 <$recipient>: Mailbox full\r\n");
+                continue;
             }
             echo "accepted $recipient\n";
             if (!str_starts_with($recipient, 'silent@')) {
